@@ -242,6 +242,8 @@ Isso grava:
 
 O dashboard e um artefato **derivado**, nao versionado (`.gitignore` ja ignora `.plan-build-qa/dashboard/`). Gere-o sob demanda quando precisar; nao ha necessidade de commitar o snapshot.
 
+O dashboard exibe o consumo de cada spec (coluna **Consumo**: tokens, tempo ativo e custo) e de cada package (detalhe da spec), lido de `specs/<spec>/usage.json` (ver "Consumo de tokens e tempo"). Custos explicitos gravados sao preservados; estimativas usam a vigencia historica de `DASHBOARD_TOKEN_PRICE_HISTORY` no inicio de `bin/pbq.mjs` e aparecem como `(estimado)`. Spec sem `usage.json` mostra `-`.
+
 `index.html` abre sozinho como snapshot estatico. Quando servido por HTTP, ele tambem tenta recarregar `status.json` periodicamente.
 
 Para acompanhar ao vivo durante a execucao:
@@ -254,6 +256,15 @@ O HTML inclui indicadores globais, distribuicao de specs e um fluxo interativo d
 etapas: especificar, validar contrato, implementar, testar/avaliar e atualizar roadmap.
 Selecione uma spec e um package, ou use **Ver fluxo** na tabela. Cada etapa mostra
 estado e caminho da evidencia; os sensores do package aparecem logo abaixo.
+
+Na linha de cada spec, **Analisar pendencias** abre um prompt especifico para revisar
+artefatos, codigo, evidencias e prioridades daquela spec. Use **Copiar prompt** e cole
+no agente. O prompt varia conforme etapas e evidencias: preserva o que esta concluido,
+prioriza falhas reais e sugere investigar atualizacao de registro quando ha uma etapa
+anterior pendente com implementacao e QA ja concluidos. Essa hipotese nao confirma a
+execucao da etapa. Specs sem pendencias nao geram uma revisao generica.
+Se o navegador bloquear a copia automatica, o texto fica selecionado para
+copia manual. Essa acao funciona no snapshot local e nao envia o prompt a servicos.
 
 O dashboard diferencia conclusao **declarada** em `progress.md`, resultado **confirmado**
 por evaluation e sensores registrados, pendencia explicita e **sem registro**.
@@ -292,6 +303,22 @@ pbq package close C:\caminho\do\repo --spec spec-260704-a7f3-exemplo --package 1
 
 Esse comando executa os sensores elegiveis para o evento `close` (campo `on` do sensor), gera `.plan-build-qa/specs/<spec>/evaluations/package-N.md`, preenche a tabela de sensores e retorna exit code diferente de zero se algum sensor falhar ou estiver pendente. A flag `--tiers` ainda e aceita como alias sem efeito para sensores novos, mantida so por compatibilidade com sensores antigos que ainda tem campo `tier`.
 
+### Consumo de tokens e tempo
+
+Cada `pbq package close` (fase `after`) registra o consumo do package em `.plan-build-qa/specs/<spec>/usage.json` e recalcula o total da spec; `final: true` indica que todos os packages declarados em `spec.md` fecharam com Score 1.
+
+- Janela: do primeiro `pbq contract check` valido do package (`--spec/--package` ou `--contract specs/<spec>/contracts/package-N.md`) ate o `package close`. Sem contract check registrado, usa o fim do package anterior ou a criacao de `spec.md`.
+- Segmentos: cada `package close` grava um segmento em `segments` com o incremento desde o fechamento anterior do proprio package, excluindo intervalos ja atribuidos a qualquer package ou investigacao de bug. Refechar um package antigo (reverificacao) nao reconta tokens de outros packages. `--tokens`/`--active-minutes` valem para o segmento daquela execucao.
+- Tokens: somados dos transcripts locais do Claude Code (`~/.claude/projects`, incluindo subagentes; outro diretorio via `PBQ_CLAUDE_PROJECTS_DIR`). Sem transcript, o registro fica `source: "unavailable"` e `tokens: null`. Codex tambem e coletado automaticamente de `CODEX_HOME/sessions` e `archived_sessions` (default `~/.codex`); override de fixtures/diretorio: `PBQ_CODEX_SESSIONS_DIR`. Para Cursor ou fontes indisponiveis, informe `--tokens <N>` e opcionalmente `--active-minutes <N>`.
+- Tempo: `activeMs` ignora pausas acima de 5 minutos; `wallMs` e o tempo corrido da janela.
+- Preco: tabela `DASHBOARD_TOKEN_PRICE_HISTORY` no inicio de `bin/pbq.mjs`, em USD por token e vigencia UTC. O dashboard recalcula estimativas conforme as datas dos eventos. Overrides `PBQ_TOKEN_PRICE_USD_PER_MILLION` e `--token-price <USD>` usam USD por 1M e ficam fixos quando gravados. Veja exemplos abaixo.
+- Limite: sessoes simultaneas no mesmo repositorio entram na mesma janela, e um preco medio unico ignora que leitura de cache custa bem menos que input/output (o detalhamento por tipo fica em `tokens`).
+
+```powershell
+pbq package close . --spec spec-260704-a7f3-exemplo --package 1 --token-price 3
+pbq package close . --spec spec-260704-a7f3-exemplo --package 1 --tokens 120000 --active-minutes 35
+```
+
 As evaluations pertencem sempre a uma spec:
 
 ```text
@@ -312,3 +339,50 @@ Referencias conceituais:
 
 - https://martinfowler.com/articles/harness-engineering.html
 - https://www.youtube.com/watch?v=dLs-Pbn8stU
+
+### Tracking por bug e custo por vigencia
+
+Investigacoes possuem registro proprio em `.plan-build-qa/bugs/<bug>/usage.json`. O bug deve existir antes de iniciar:
+
+```powershell
+pbq usage start . --bug bug-261119-a001-exemplo
+# investigar o bug
+pbq usage record . --bug bug-261119-a001-exemplo
+# correcao em um package: vincular somente o segmento desta execucao
+pbq package close . --spec spec-261119-a001-exemplo --package 1 --bug bug-261119-a001-exemplo
+```
+
+`usage start` e idempotente; `usage record` mede o incremento desde o registro anterior. Ambos os coletores leem apenas arquivos locais; nenhuma chamada externa e feita. A fonte aparece como `claude-code`, `codex`, ambas ou `unavailable`. Sem fonte, tokens ficam `null`. Transcripts do Codex usam diferencas de contadores cumulativos e nao somam cache duas vezes. Eventos de subagentes com cwd conhecido dentro do repositorio tambem entram.
+
+O dashboard tem uma tabela **Consumo por bug**, somando investigacao independente e segmentos de correcoes explicitamente vinculados. Os totais das specs contam cada correcao uma vez; investigacoes independentes aparecem na tabela de bugs. Vincular um fechamento nao atribui retroativamente outros segmentos ao bug. Sessoes simultaneas no mesmo repositorio continuam atribuidas ao primeiro fechamento da janela: trata-se de estimativa por janela, nao atribuicao individual por prompt.
+
+Edite **`DASHBOARD_TOKEN_PRICE_HISTORY` no inicio de `bin/pbq.mjs`**, o mesmo script que gera o dashboard. E um array de dictionaries com a data em que cada preco entrou em vigor e o custo medio em **USD por token**:
+
+```javascript
+const DASHBOARD_TOKEN_PRICE_HISTORY = [
+  { effectiveFrom: "2026-01-01", usdPerToken: 0.000003 }, // US$ 3 por milhao
+  { effectiveFrom: "2026-11-01", usdPerToken: 0.000002 }  // US$ 2 por milhao
+];
+```
+
+Datas sao inclusivas a partir de 00:00 UTC ate a proxima vigencia, independentemente da ordem do array. O valor inicial `null` significa preco ainda nao configurado; nao ha preco inventado. Antes da primeira vigencia, o custo e desconhecido. Datas invalidas/duplicadas e precos negativos ou nao numericos falham explicitamente. Opcionalmente, `PBQ_TOKEN_PRICE_HISTORY` recebe o mesmo array em JSON.
+
+Ao rodar `pbq dashboard`, cada evento de tokens usa o preco vigente no seu timestamp: um package que atravessa duas vigencias usa ambas. Alterar a tabela recalcula as estimativas no dashboard sem reescrever `usage.json`. Registros manuais e legados sem eventos detalhados usam a data de fechamento (`endedAt`), sem rateio inventado. Um custo parcial e identificado quando falta preco para parte do consumo.
+
+`--token-price` (no registro) e `PBQ_TOKEN_PRICE_USD_PER_MILLION` continuam como overrides em USD por **milhao**. Custos explicitos ja gravados, inclusive registros legados com custo, permanecem fixos; a tabela so calcula custos de registros marcados `pricingSource: history` ou ainda sem custo. Cada novo registro preserva timestamps e quantidades, sem copiar texto de prompts para os artefatos PBQ.
+
+### Agente executor e Cursor
+
+O tracking e usado por **Claude Code, Codex e Cursor**. Selecione o executor com `--agent claude`, `--agent codex` ou `--agent cursor` em `usage start`, `usage record` e `package close`. `usage record` herda a selecao feita no `usage start`; executar start novamente preserva o inicio e a selecao originais. Um override em record vale somente para aquele segmento.
+
+Claude Code/Codex possuem coletores locais automaticos. Cursor e suportado com **contagem medida manual**, usando `--tokens`; sem medida, o registro permanece `source: unavailable` e `tokens: null`. A selecao Cursor isola os coletores: transcripts Claude/Codex presentes no repositorio nao sao atribuidos ao trabalho Cursor. Nao ha coleta automatica nativa de tokens Cursor nesta versao. Nao infira tokens do tamanho do transcript.
+
+```powershell
+pbq usage start . --bug bug-261119-a001-exemplo --agent cursor
+# quando houver uma medida real, informar a contagem da investigacao
+pbq usage record . --bug bug-261119-a001-exemplo --tokens 12000
+# uma correcao com contagem medida, vinculada ao bug
+pbq package close . --spec spec-261119-a001-exemplo --package 1 --bug bug-261119-a001-exemplo --agent cursor --tokens 8000
+```
+
+`agent` identifica o executor no segmento; `source` identifica o metodo de coleta (`manual` quando --tokens e fornecido). O dashboard expoe os agentes em `agents` por package/spec/bug e junto aos detalhes de consumo. Sem --agent, o default legado `auto` agrega fontes Claude/Codex disponiveis por janela; use selecao explicita para isolar o executor. `package close` requer selecionar o agente a cada execucao; nao herda o agente da investigacao do bug.

@@ -19,6 +19,18 @@ Registre:
 - evidencias coletadas, como logs, saidas de comando, screenshots ou links internos
 - causa provavel ou hipoteses ainda abertas
 
+## Estrategia de Testes
+
+Avaliacao feita durante a investigacao como recomendacao para `/implement`; `/bug` nao escreve testes.
+
+**OBRIGATORIO** recomendar ao menos um teste de regressao que reproduza o bug e falhe antes da correcao. Dispensar o teste de regressao exige justificativa explicita (por exemplo: erro de ambiente/configuracao sem codigo testavel).
+
+| Nivel | Necessario | Justificativa | Cenario de regressao | Local/Suite |
+| --- | --- | --- | --- | --- |
+| Unitario | sim/nao |  |  |  |
+| Integracao | sim/nao |  |  |  |
+| E2E | sim/nao |  |  |  |
+
 ## Correcao
 
 Registro posterior, preenchido a partir de `/implement` quando houver correcao:

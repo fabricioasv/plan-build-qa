@@ -7,7 +7,7 @@
     "pbq": "./bin/pbq.mjs"
   },
   "scripts": {
-    "test": "node ./tests/pbq-init-smoke.mjs"
+    "test": "node ./tests/pbq-init-smoke.mjs && node ./tests/pbq-usage.mjs"
   },
   "keywords": [
     "ai-agents",

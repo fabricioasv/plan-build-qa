@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
+import { createInterface } from "node:readline";
+import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -10,6 +12,12 @@ import { fileURLToPath } from "node:url";
 const MARKER_START = "<!-- PBQ-HARNESS-START -->";
 const MARKER_END = "<!-- PBQ-HARNESS-END -->";
 const HARNESS_DIR = ".plan-build-qa";
+// CUSTO MEDIO: edite este array. Datas inclusivas em UTC; valores em USD POR TOKEN.
+// Exemplo: { effectiveFrom: "2026-01-01", usdPerToken: 0.000003 } (= US$ 3/1M).
+// Adicione uma entrada para cada mudanca de preco. Antes da primeira data: custo desconhecido.
+const DASHBOARD_TOKEN_PRICE_HISTORY = [
+  { effectiveFrom: "2026-01-01", usdPerToken: null }
+];
 const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync"];
 const PBQ_TEMPLATE_VERSION = 2;
 const ALLOWED_SPEC_STATUS = new Set(["planejado", "em andamento", "bloqueado", "concluido", "cancelado"]);
@@ -86,6 +94,11 @@ async function main() {
 
   if (command === "package") {
     await runPackageCommand(args);
+    return;
+  }
+
+  if (command === "usage") {
+    await runUsageCommand(args);
     return;
   }
 
@@ -942,6 +955,14 @@ Exemplos:
   pbq contract check . --contract .plan-build-qa/specs/spec-001/contracts/package-1.md
   pbq contract check . --spec spec-001-login --package 1`,
 
+    usage: `pbq usage start [path] --bug <bug-name> [--agent auto|claude|codex|cursor]
+pbq usage record [path] --bug <bug-name> [--agent auto|claude|codex|cursor] [--tokens N] [--active-minutes N] [--token-price USD/1M]
+
+Inicia e registra consumo incremental da investigacao de um bug existente.
+Claude Code/Codex: coleta local automatica. Cursor: --agent cursor e --tokens medidos.
+Sem medida, tokens ficam null. Record herda o agente do start; auto agrega fontes Claude/Codex.
+Correcoes em packages: use pbq package close --bug <bug-name> para atribuir o segmento ao bug.`,
+
     package: `pbq package close [path] --spec <spec-name> --package <N> [--phase before|after]
 
 Executa sensores cadastrados, gera evaluation em .plan-build-qa/specs/<spec>/evaluations/package-N.md e falha se sensor obrigatorio falhar.
@@ -950,9 +971,22 @@ Executa sensores cadastrados, gera evaluation em .plan-build-qa/specs/<spec>/eva
            Sensores com phase:["before"] so rodam com --phase before.
   --tiers  alias legado sem efeito para sensores novos (mantido para compatibilidade com
            sensores antigos que ainda tem campo tier); selecao real de sensores usa on:<evento>.
+  --agent <nome>       auto (default), claude, codex ou cursor; cursor usa --tokens medidos.
+  --bug <bug-name>     atribui o segmento da correcao a um bug existente.
+  --tokens <N>          informa tokens manualmente (agentes sem transcript local legivel).
+  --active-minutes <N>  informa tempo ativo manualmente.
+  --token-price <USD>   preco medio por 1M tokens; sobrescreve PBQ_TOKEN_PRICE_USD_PER_MILLION
+                        e a tabela DASHBOARD_TOKEN_PRICE_HISTORY (no inicio deste script).
+
+Na fase after, registra consumo do package em .plan-build-qa/specs/<spec>/usage.json:
+janela entre o primeiro 'pbq contract check' do package e este fechamento, tokens lidos dos
+transcripts do Claude Code e Codex (PBQ_CLAUDE_PROJECTS_DIR / PBQ_CODEX_SESSIONS_DIR), tempo e custo com
+o preco vigente gravado no registro. Totais da spec sao recalculados a cada fechamento.
 
 Exemplos:
   pbq package close . --spec spec-001-login --package 1
+  pbq package close . --spec spec-001-login --package 1 --token-price 3
+  pbq package close . --spec spec-001-login --package 1 --tokens 120000 --active-minutes 35
   pbq package close . --spec spec-001-login --package 1 --phase before
   pbq package close C:\\repo\\app --spec spec-002-checkout --package 3`,
 
@@ -1056,6 +1090,7 @@ Comandos:
   sensor     adiciona ou lista sensores computacionais
   analyze    valida coerencia minima entre artefatos do harness
   contract   valida mecanicamente contratos de package
+  usage      registra consumo de investigacao por bug (inclui Cursor manual)
   package    fecha package executando sensores e gerando evaluation
   guard      roda sensores por evento (advisory por default)
   hooks      instala/verifica hook de pre-commit
@@ -1071,6 +1106,7 @@ Ajuda por comando:
   pbq help analyze
   pbq help contract
   pbq help package
+  pbq help usage
   pbq help guard
   pbq help hooks
   pbq help dashboard
@@ -1083,6 +1119,7 @@ Exemplos:
   pbq analyze .
   pbq contract check . --spec spec-001-exemplo --package 1
   pbq package close . --spec spec-001-exemplo --package 1
+  pbq dashboard . --serve --watch --port 4173
   pbq run . --resume`);
 }
 
@@ -1137,6 +1174,10 @@ async function runContractCommand(args) {
   const options = parseContractCheckArgs(args);
   const targetRoot = path.resolve(options.targetPath);
   const result = await checkContract(targetRoot, options);
+  if (result.valid) {
+    const target = resolveUsageTargetFromContract(options, result.contractPath);
+    if (target) await markPackageUsageStart(targetRoot, target.spec, target.packageNumber);
+  }
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
@@ -2299,6 +2340,8 @@ async function runPackageCommand(args) {
 
   const options = parsePackageCloseArgs(args);
   const targetRoot = path.resolve(options.targetPath);
+  if (options.bug) await requireBug(targetRoot, options.bug);
+  tokenPriceHistory();
   const event = options.phase === "before" ? "edit" : "close";
   const allSensors = await readSensors(targetRoot);
   const selectedSensors = allSensors.filter((sensor) => {
@@ -2315,6 +2358,10 @@ async function runPackageCommand(args) {
   await writePackageEvaluation(targetRoot, options, result);
 
   console.log(`[pbq] Package ${options.packageNumber} evaluation Score: ${result.score}`);
+  if (options.phase === "after") {
+    const usage = await recordPackageUsage(targetRoot, options, result);
+    console.log(formatPackageUsageLine(options.packageNumber, usage));
+  }
   if (result.score !== 1) {
     process.exitCode = 1;
   }
@@ -2335,6 +2382,11 @@ function parsePackageCloseArgs(args) {
     else if (arg === "--package") options.packageNumber = readOptionValue(args, ++index, "--package");
     else if (arg === "--tiers") options.tiers = readOptionValue(args, ++index, "--tiers").split(",").map((tier) => tier.trim());
     else if (arg === "--phase") options.phase = readOptionValue(args, ++index, "--phase");
+    else if (arg === "--bug") options.bug = readOptionValue(args, ++index, "--bug");
+    else if (arg === "--agent") options.agent = parseUsageAgent(readOptionValue(args, ++index, "--agent"));
+    else if (arg === "--tokens") options.tokens = parseNonNegativeNumber(readOptionValue(args, ++index, "--tokens"), "--tokens");
+    else if (arg === "--active-minutes") options.activeMinutes = parseNonNegativeNumber(readOptionValue(args, ++index, "--active-minutes"), "--active-minutes");
+    else if (arg === "--token-price") options.tokenPrice = parseNonNegativeNumber(readOptionValue(args, ++index, "--token-price"), "--token-price");
     else if (arg.startsWith("--")) throw new Error(`Opcao desconhecida: ${arg}`);
     else options.targetPath = arg;
   }
@@ -2672,6 +2724,7 @@ async function collectDashboardState(root) {
     summary: summarizeDashboardSpecs(dashboardSpecs),
     specs: dashboardSpecs,
     rows,
+    bugs: await buildDashboardBugs(root),
     activity: dashboardActivity(dashboardSpecs, rows, sensors)
   };
 }
@@ -2747,6 +2800,7 @@ async function buildDashboardSpecEntry({ root, spec, roadmap, sensors }) {
       stages: []
     },
     packages: [],
+    usage: null,
     warnings: []
   };
 
@@ -2841,6 +2895,11 @@ async function buildDashboardSpecEntry({ root, spec, roadmap, sensors }) {
     }
   }
 
+  entry.usage = buildDashboardUsage(await readSpecUsage(root, path.basename(spec.path)));
+  for (const pkg of entry.packages) {
+    pkg.usage = entry.usage?.packages.find((item) => item.number === pkg.number) || null;
+  }
+
   if (entry.status === "concluido" && !entry.packages.some((pkg) => pkg.evaluationExists && pkg.score === 1)) {
     entry.warnings.push(`Spec ${entry.name} esta concluida no roadmap sem evaluation Score 1 visivel no dashboard.`);
   }
@@ -2898,6 +2957,7 @@ function summarizeDashboardSpecs(specs) {
     summary.totals.contracts += spec.packages.filter((pkg) => pkg.contractExists).length;
     summary.totals.evaluations += spec.packages.filter((pkg) => pkg.evaluationExists).length;
   }
+  summary.usage = summarizeDashboardUsage(specs);
 
   return summary;
 }
@@ -2994,8 +3054,674 @@ function sanitizeDashboardForJson(dashboard) {
     root: dashboard.root,
     sensors: dashboard.sensors,
     summary: dashboard.summary,
-    specs: dashboard.specs
+    specs: dashboard.specs,
+    bugs: dashboard.bugs
   };
+}
+
+// ===== Consumo de tokens e tempo por package/spec =====
+// A tabela de vigencia DASHBOARD_TOKEN_PRICE_HISTORY fica no inicio deste script.
+// Flags/env em USD/1M continuam suportadas como overrides explicitos.
+const USAGE_FILE_NAME = "usage.json";
+const USAGE_ACTIVE_GAP_MS = 5 * 60 * 1000;
+const USAGE_TOKEN_FIELDS = ["input", "output", "cacheCreation", "cacheRead", "total"];
+
+function parseNonNegativeNumber(value, optionName) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) throw new Error(`${optionName} deve ser um numero >= 0.`);
+  return number;
+}
+
+function tokenPriceHistory() {
+  let entries = DASHBOARD_TOKEN_PRICE_HISTORY;
+  if (process.env.PBQ_TOKEN_PRICE_HISTORY) {
+    try { entries = JSON.parse(process.env.PBQ_TOKEN_PRICE_HISTORY); }
+    catch { throw new Error("PBQ_TOKEN_PRICE_HISTORY deve ser um array JSON de {effectiveFrom, usdPerToken}."); }
+  }
+  if (!Array.isArray(entries)) throw new Error("Historico de precos deve ser um array.");
+  const dates = new Set();
+  return entries.map((entry) => {
+    const date = entry?.effectiveFrom;
+    const validDate = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+    if (!validDate || dates.has(date)) throw new Error("Historico de precos: effectiveFrom invalido ou duplicado.");
+    dates.add(date);
+    const price = entry.usdPerToken;
+    if (price !== null && (typeof price !== "number" || !Number.isFinite(price) || price < 0)) {
+      throw new Error("Historico de precos: usdPerToken deve ser numero >= 0 ou null.");
+    }
+    return { effectiveFrom: date, usdPerToken: price };
+  }).sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+}
+
+function explicitTokenPrice(value) {
+  const candidate = value ?? process.env.PBQ_TOKEN_PRICE_USD_PER_MILLION;
+  if (candidate === undefined || candidate === null || candidate === "") return null;
+  return parseNonNegativeNumber(candidate, "Preco por 1M tokens");
+}
+
+function resolveTokenPrice(explicitPrice, timestamp = new Date().toISOString()) {
+  const history = tokenPriceHistory(); // validar mesmo quando existe override
+  const override = explicitTokenPrice(explicitPrice);
+  if (override !== null) return override;
+  const time = Date.parse(timestamp || "");
+  const entry = history.filter((item) => Date.parse(item.effectiveFrom) <= time).at(-1);
+  return entry?.usdPerToken === null || entry?.usdPerToken === undefined ? null : entry.usdPerToken * 1e6;
+}
+
+function priceUsageSegment(segment, explicitPrice) {
+  // Custos explicitos (incluindo registros legados) nunca sao reprecificados.
+  if (segment.pricingSource !== "history" && typeof segment.costUsd === "number") {
+    return { costUsd: segment.costUsd, pricePerMillionUsd: segment.pricePerMillionUsd, costEstimated: false, costIncomplete: false };
+  }
+  const events = segment.tokenEvents?.length ? segment.tokenEvents
+    : (segment.tokens ? [{ timestamp: segment.endedAt, tokens: segment.tokens }] : []);
+  const prices = events.map((event) => resolveTokenPrice(explicitPrice, event.timestamp));
+  const costs = events.map((event, index) => calculateTokenCost(event.tokens, prices[index]));
+  return {
+    costUsd: roundUsd(sumUsageValues(costs)),
+    pricePerMillionUsd: prices.length > 0 && prices.every((price) => price === prices[0]) ? prices[0] : null,
+    costEstimated: costs.some((cost) => cost !== null),
+    costIncomplete: costs.some((cost) => cost === null)
+  };
+}
+
+function calculateTokenCost(tokens, pricePerMillion) {
+  if (!tokens || typeof tokens.total !== "number" || pricePerMillion === null || pricePerMillion === undefined) return null;
+  // Arredondar somente a soma do segmento evita perder fracoes por evento.
+  return (tokens.total / 1e6) * pricePerMillion;
+}
+
+function specUsagePath(root, spec) {
+  return path.join(root, HARNESS_DIR, "specs", spec, USAGE_FILE_NAME);
+}
+
+async function readSpecUsage(root, spec) {
+  return readUsageFile(specUsagePath(root, spec));
+}
+
+async function readUsageFile(usagePath) {
+  if (!existsSync(usagePath)) return null;
+  // Um registro corrompido nao pode ser ignorado: isso perderia consumo e exclusoes.
+  const usage = JSON.parse(await readFile(usagePath, "utf8"));
+  if (!usage || typeof usage !== "object" || !usage.packages) throw new Error(`Registro de consumo invalido: ${usagePath}`);
+  return usage;
+}
+
+async function writeSpecUsage(root, spec, usage) {
+  await writeFile(specUsagePath(root, spec), JSON.stringify(usage, null, 2) + "\n", "utf8");
+}
+
+function emptySpecUsage(spec) {
+  return { version: 1, spec, unit: "USD por 1M tokens", packages: {}, totals: null, final: false };
+}
+
+function resolveUsageTargetFromContract(options, contractPath) {
+  if (options.spec && options.packageNumber) return { spec: options.spec, packageNumber: options.packageNumber };
+  const match = String(contractPath || "").match(/[\\/]specs[\\/]([^\\/]+)[\\/]contracts[\\/]package-(\d+)\.md$/i);
+  return match ? { spec: match[1], packageNumber: match[2] } : null;
+}
+
+async function markPackageUsageStart(root, spec, packageNumber, now = new Date()) {
+  if (!existsSync(path.join(root, HARNESS_DIR, "specs", spec))) return;
+  const usage = (await readSpecUsage(root, spec)) || emptySpecUsage(spec);
+  const key = String(Number(packageNumber) || packageNumber);
+  const record = usage.packages[key] || {};
+  if (record.startedAt) return;
+  usage.packages[key] = { ...record, startedAt: now.toISOString(), startedAtSource: "contract-check" };
+  await writeSpecUsage(root, spec, usage);
+}
+
+// Registros antigos (sem segments) viram um unico segmento [startedAt, endedAt].
+function normalizeUsageRecord(record) {
+  if (!record || typeof record !== "object") return { segments: [] };
+  if (Array.isArray(record.segments)) return record;
+  if (!record.endedAt) return { ...record, segments: [] };
+  return {
+    ...record,
+    segments: [{
+      startedAt: record.startedAt || null,
+      endedAt: record.endedAt,
+      wallMs: typeof record.wallMs === "number" ? record.wallMs : null,
+      activeMs: typeof record.activeMs === "number" ? record.activeMs : null,
+      tokens: record.tokens || null,
+      bug: record.bug || null,
+      source: record.source || "unavailable",
+      pricePerMillionUsd: typeof record.pricePerMillionUsd === "number" ? record.pricePerMillionUsd : null,
+      costUsd: typeof record.costUsd === "number" ? record.costUsd : null,
+      score: record.score ?? null
+    }]
+  };
+}
+
+// Inicio do novo segmento: fim do ultimo segmento do package; no primeiro fechamento, o inicio do package.
+async function resolvePackageUsageStart(root, spec, usage, key) {
+  const record = normalizeUsageRecord(usage.packages[key]);
+  const lastSegment = record.segments.at(-1);
+  if (lastSegment?.endedAt) return { startedAt: lastSegment.endedAt, source: "previous-close" };
+  if (record.startedAt) return { startedAt: record.startedAt, source: record.startedAtSource || "contract-check" };
+  const previousEnds = Object.entries(usage.packages)
+    .filter(([other, item]) => Number(other) < Number(key) && item?.endedAt)
+    .map(([, item]) => item.endedAt)
+    .sort();
+  if (previousEnds.length > 0) return { startedAt: previousEnds.at(-1), source: "previous-package" };
+  const specPath = path.join(root, HARNESS_DIR, "specs", spec, "spec.md");
+  if (existsSync(specPath)) {
+    const info = await stat(specPath);
+    const created = Math.min(info.birthtimeMs || info.mtimeMs, info.mtimeMs);
+    return { startedAt: new Date(created).toISOString(), source: "spec-created" };
+  }
+  return { startedAt: null, source: "unknown" };
+}
+
+function mergeUsageIntervals(intervals) {
+  const sorted = intervals.filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [start, end] of sorted) {
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+function subtractUsageIntervals(start, end, claimed) {
+  const free = [];
+  let cursor = start;
+  for (const [claimedStart, claimedEnd] of claimed) {
+    if (claimedEnd <= cursor) continue;
+    if (claimedStart >= end) break;
+    if (claimedStart > cursor) free.push([cursor, claimedStart]);
+    cursor = Math.max(cursor, claimedEnd);
+    if (cursor >= end) break;
+  }
+  if (cursor < end) free.push([cursor, end]);
+  return free;
+}
+
+function isUsageTimeClaimed(time, claimed) {
+  return claimed.some(([start, end]) => time >= start && time <= end);
+}
+
+// Intervalos ja atribuidos a specs e investigacoes independentes de bugs.
+async function collectClaimedUsageIntervals(root) {
+  const intervals = [];
+  for (const kind of ["specs", "bugs"]) {
+    const directory = path.join(root, HARNESS_DIR, kind);
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const usage = await readUsageFile(path.join(directory, entry.name, USAGE_FILE_NAME));
+      for (const record of Object.values(usage?.packages || {})) {
+        for (const segment of normalizeUsageRecord(record).segments) {
+          if (Array.isArray(segment.claimedIntervals)) {
+            intervals.push(...segment.claimedIntervals);
+          } else {
+            const start = Date.parse(segment.startedAt || "");
+            const end = Date.parse(segment.endedAt || "");
+            if (Number.isFinite(start) && Number.isFinite(end)) intervals.push([start, end]);
+          }
+        }
+      }
+    }
+  }
+  return mergeUsageIntervals(intervals);
+}
+
+function claudeProjectsDir() {
+  return process.env.PBQ_CLAUDE_PROJECTS_DIR || path.join(os.homedir(), ".claude", "projects");
+}
+
+function encodeClaudeProjectDir(directory) {
+  return directory.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+function normalizePathForCompare(value) {
+  const resolved = path.resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isPathInside(root, candidate) {
+  const base = normalizePathForCompare(root);
+  const target = normalizePathForCompare(candidate);
+  return target === base || target.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+}
+
+async function findClaudeTranscriptDirs(projectsDir, root) {
+  if (!existsSync(projectsDir)) return [];
+  const wanted = new Set();
+  let current = path.resolve(root);
+  while (true) {
+    wanted.add(encodeClaudeProjectDir(current).toLowerCase());
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  const entries = await readdir(projectsDir, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory() && wanted.has(entry.name.toLowerCase()))
+    .map((entry) => path.join(projectsDir, entry.name));
+}
+
+async function listJsonlFiles(directory, minMtimeMs) {
+  const files = [];
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const fullPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...await listJsonlFiles(fullPath, minMtimeMs));
+    else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+      const info = await stat(fullPath).catch(() => null);
+      if (info && info.mtimeMs >= minMtimeMs) files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+async function collectClaudeTranscriptUsage(root, startMs, endMs, claimed = []) {
+  const dirs = await findClaudeTranscriptDirs(claudeProjectsDir(), root);
+  const result = { found: false, tokens: null, activeMs: null, files: 0, tokenEvents: [] };
+  if (dirs.length === 0) return result;
+  const seen = new Set();
+  const timestamps = [];
+  const totals = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0, total: 0 };
+  for (const dir of dirs) {
+    for (const file of await listJsonlFiles(dir, startMs)) {
+      result.files += 1;
+      const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+      for await (const line of lines) {
+        if (!line.trim()) continue;
+        let entry;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const time = Date.parse(entry?.timestamp || "");
+        if (!Number.isFinite(time) || time < startMs || time > endMs) continue;
+        if (isUsageTimeClaimed(time, claimed)) continue;
+        if (entry.cwd && !isPathInside(root, entry.cwd)) continue;
+        timestamps.push(time);
+        const usage = entry.type === "assistant" ? entry.message?.usage : null;
+        if (!usage) continue;
+        const key = `${entry.message?.id || entry.uuid || ""}|${entry.requestId || ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.found = true;
+        const tokens = {
+          input: Number(usage.input_tokens) || 0,
+          output: Number(usage.output_tokens) || 0,
+          cacheCreation: Number(usage.cache_creation_input_tokens) || 0,
+          cacheRead: Number(usage.cache_read_input_tokens) || 0
+        };
+        tokens.total = Object.values(tokens).reduce((sum, value) => sum + value, 0);
+        for (const field of USAGE_TOKEN_FIELDS) totals[field] += tokens[field];
+        result.tokenEvents.push({ timestamp: new Date(time).toISOString(), tokens });
+      }
+    }
+  }
+  if (!result.found) return result;
+  totals.total = totals.input + totals.output + totals.cacheCreation + totals.cacheRead;
+  result.tokens = totals;
+  timestamps.sort((a, b) => a - b);
+  let activeMs = 0;
+  for (let index = 1; index < timestamps.length; index += 1) {
+    const gap = timestamps[index] - timestamps[index - 1];
+    if (gap <= USAGE_ACTIVE_GAP_MS) activeMs += gap;
+  }
+  result.activeMs = activeMs;
+  return result;
+}
+
+function sumUsageValues(values) {
+  const known = values.filter((value) => typeof value === "number");
+  return known.length > 0 ? known.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function parseUsageAgent(value) {
+  if (value !== "auto" && !ALLOWED_AGENTS.has(value)) throw new Error("--agent deve ser auto, claude, codex ou cursor.");
+  return value;
+}
+
+async function collectCodexUsage(root, startMs, endMs, claimed) {
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const directories = process.env.PBQ_CODEX_SESSIONS_DIR
+    ? [process.env.PBQ_CODEX_SESSIONS_DIR]
+    : [path.join(codexHome, "sessions"), path.join(codexHome, "archived_sessions")];
+  const tokenEvents = [];
+  const seen = new Set();
+  for (const directory of directories) {
+    for (const file of await listJsonlFiles(directory, startMs)) {
+      let cwd = null;
+      let session = file;
+      let previous = null;
+      const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+      for await (const line of lines) {
+        let entry;
+        try { entry = JSON.parse(line); } catch { continue; }
+        if (entry.type === "session_meta") {
+          cwd = entry.payload?.cwd || cwd;
+          session = entry.payload?.id || session;
+        }
+        if (entry.type === "turn_context") cwd = entry.payload?.cwd || cwd;
+        if (entry.type !== "event_msg" || entry.payload?.type !== "token_count") continue;
+        const current = entry.payload.info?.total_token_usage;
+        if (!current || !Number.isFinite(current.total_tokens)) continue;
+        const fields = ["input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens", "total_tokens"];
+        const delta = Object.fromEntries(fields.map((field) => [field, Math.max(0, (current[field] || 0) - (previous?.[field] || 0))]));
+        previous = current; // Baseline atualizado mesmo fora da janela/cwd.
+        const time = Date.parse(entry.timestamp || "");
+        const key = `${session}|${JSON.stringify(fields.map((field) => current[field] || 0))}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!cwd || !isPathInside(root, cwd) || !Number.isFinite(time)
+          || time < startMs || time > endMs || isUsageTimeClaimed(time, claimed) || delta.total_tokens === 0) continue;
+        const tokens = {
+          input: Math.max(0, delta.input_tokens - delta.cached_input_tokens - delta.cache_write_input_tokens),
+          output: delta.output_tokens,
+          cacheCreation: delta.cache_write_input_tokens,
+          cacheRead: delta.cached_input_tokens,
+          total: delta.total_tokens
+        };
+        tokenEvents.push({ timestamp: new Date(time).toISOString(), tokens });
+      }
+    }
+  }
+  return { tokenEvents, tokens: sumUsageTokens(tokenEvents.map((event) => event.tokens)) };
+}
+
+async function measureUsageSegment(root, startedAt, endedAt, options = {}) {
+  const agent = parseUsageAgent(options.agent || "auto");
+  const startMs = Date.parse(startedAt || "");
+  const endMs = Date.parse(endedAt);
+  const claimed = await collectClaimedUsageIntervals(root);
+  const free = Number.isFinite(startMs) ? subtractUsageIntervals(startMs, endMs, claimed) : [];
+  let tokens = null;
+  let tokenEvents = [];
+  let source = "unavailable";
+  let activeMs = null;
+  if (options.tokens !== undefined) {
+    tokens = { input: null, output: null, cacheCreation: null, cacheRead: null, total: options.tokens };
+    tokenEvents = [{ timestamp: endedAt, tokens }];
+    source = "manual";
+  } else if (free.length > 0) {
+    const claude = ["auto", "claude"].includes(agent)
+      ? await collectClaudeTranscriptUsage(root, startMs, endMs, claimed) : { found: false, tokenEvents: [] };
+    const codex = ["auto", "codex"].includes(agent)
+      ? await collectCodexUsage(root, startMs, endMs, claimed) : { tokens: null, tokenEvents: [] };
+    tokenEvents = [...claude.tokenEvents, ...codex.tokenEvents].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    tokens = sumUsageTokens(tokenEvents.map((event) => event.tokens));
+    source = [claude.found ? "claude-code" : null, codex.tokens ? "codex" : null].filter(Boolean).join("+") || "unavailable";
+    if (tokens) {
+      activeMs = 0;
+      for (let index = 1; index < tokenEvents.length; index++) {
+        const gap = Date.parse(tokenEvents[index].timestamp) - Date.parse(tokenEvents[index - 1].timestamp);
+        if (gap <= USAGE_ACTIVE_GAP_MS) activeMs += gap;
+      }
+      if (!codex.tokens) activeMs = claude.activeMs;
+    }
+  }
+  if (options.activeMinutes !== undefined) activeMs = Math.round(options.activeMinutes * 60000);
+  const segment = {
+    startedAt, endedAt,
+    claimedIntervals: free,
+    wallMs: Number.isFinite(startMs) ? free.reduce((sum, [from, to]) => sum + to - from, 0) : null,
+    activeMs, tokens, tokenEvents, source, agent,
+    pricingSource: explicitTokenPrice(options.tokenPrice) === null ? "history" : "explicit",
+    score: options.score ?? null
+  };
+  const priced = priceUsageSegment(segment, options.tokenPrice);
+  return { ...segment, pricePerMillionUsd: priced.pricePerMillionUsd, costUsd: priced.costUsd, costIncomplete: priced.costIncomplete };
+}
+
+async function requireBug(root, bug) {
+  if (!MODERN_BUG_NAME_RE.test(bug) && !LEGACY_BUG_NAME_RE.test(bug)) throw new Error("Identificador de bug invalido.");
+  const directory = path.join(root, HARNESS_DIR, "bugs", bug);
+  if (!existsSync(path.join(directory, "bug.md"))) throw new Error(`Bug nao encontrado: ${bug}`);
+  return directory;
+}
+
+async function runUsageCommand(args) {
+  const action = args.shift();
+  if (!["start", "record"].includes(action)) throw new Error("Uso: pbq usage start|record [path] --bug <bug> [--tokens N] [--active-minutes N] [--token-price USD/1M]");
+  const options = { targetPath: "." };
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--bug") options.bug = readOptionValue(args, ++index, arg);
+    else if (arg === "--agent") options.agent = parseUsageAgent(readOptionValue(args, ++index, arg));
+    else if (["--tokens", "--active-minutes", "--token-price"].includes(arg)) {
+      const field = { "--tokens": "tokens", "--active-minutes": "activeMinutes", "--token-price": "tokenPrice" }[arg];
+      options[field] = parseNonNegativeNumber(readOptionValue(args, ++index, arg), arg);
+    } else if (arg.startsWith("--")) throw new Error(`Opcao desconhecida: ${arg}`);
+    else options.targetPath = arg;
+  }
+  const root = path.resolve(options.targetPath);
+  const directory = await requireBug(root, options.bug || "");
+  tokenPriceHistory();
+  const usagePath = path.join(directory, USAGE_FILE_NAME);
+  const usage = await readUsageFile(usagePath) || { version: 1, bug: options.bug, packages: {}, final: false };
+  const record = normalizeUsageRecord(usage.packages["1"]);
+  const now = new Date().toISOString();
+  if (action === "start") {
+    if (!record.startedAt) usage.packages["1"] = { ...record, agent: options.agent || "auto", startedAt: now, startedAtSource: "usage-start" };
+  } else {
+    if (!record.startedAt) throw new Error("Execute pbq usage start --bug antes de registrar consumo.");
+    const segment = await measureUsageSegment(root, record.segments.at(-1)?.endedAt || record.startedAt, now, { ...options, agent: options.agent || record.agent || "auto" });
+    usage.packages["1"] = summarizePackageSegments({ ...record, segments: [...record.segments, segment] });
+    usage.totals = computeUsageTotals(usage.packages);
+  }
+  usage.updatedAt = now;
+  await writeFile(usagePath, JSON.stringify(usage, null, 2) + "\n", "utf8");
+  console.log(`[pbq] Bug ${options.bug}: ${action}; tokens ${formatUsageTokens(usage.totals?.tokens?.total)}.`);
+}
+
+function sumUsageTokens(list) {
+  const withTokens = list.filter(Boolean);
+  if (withTokens.length === 0) return null;
+  const tokens = {};
+  for (const field of USAGE_TOKEN_FIELDS) tokens[field] = sumUsageValues(withTokens.map((item) => item[field]));
+  return tokens;
+}
+
+function roundUsd(value) {
+  return value === null ? null : Math.round(value * 1e6) / 1e6;
+}
+
+// Campos do package sao derivados dos segmentos; cada segmento guarda o proprio preco.
+function summarizePackageSegments(base) {
+  const segments = base.segments;
+  const last = segments.at(-1) || {};
+  const sources = [...new Set(segments.filter((segment) => segment.tokens).map((segment) => segment.source))];
+  return {
+    startedAt: base.startedAt || segments[0]?.startedAt || null,
+    startedAtSource: base.startedAtSource || "unknown",
+    agent: base.agent || "auto",
+    agents: [...new Set(segments.map((segment) => segment.agent || "auto"))],
+    endedAt: last.endedAt || null,
+    wallMs: sumUsageValues(segments.map((segment) => segment.wallMs)),
+    activeMs: sumUsageValues(segments.map((segment) => segment.activeMs)),
+    tokens: sumUsageTokens(segments.map((segment) => segment.tokens)),
+    source: sources.length > 0 ? sources.join("+") : "unavailable",
+    pricePerMillionUsd: typeof last.pricePerMillionUsd === "number" ? last.pricePerMillionUsd : null,
+    costUsd: roundUsd(sumUsageValues(segments.map((segment) => segment.costUsd))),
+    costIncomplete: segments.some((segment) => segment.tokens && segment.costUsd === null),
+    attempts: segments.length,
+    score: last.score ?? null,
+    segments
+  };
+}
+
+function computeUsageTotals(packages) {
+  const records = Object.values(packages).filter((record) => record.endedAt);
+  if (records.length === 0) return null;
+  const starts = records.map((record) => record.startedAt).filter(Boolean).sort();
+  const ends = records.map((record) => record.endedAt).filter(Boolean).sort();
+  return {
+    packages: records.length,
+    packagesWithoutTokens: records.filter((record) => !record.tokens).length,
+    packagesWithoutPrice: records.filter((record) => record.tokens && record.costUsd === null).length,
+    tokens: sumUsageTokens(records.map((record) => record.tokens)),
+    activeMs: sumUsageValues(records.map((record) => record.activeMs)),
+    wallMs: sumUsageValues(records.map((record) => record.wallMs)),
+    spanMs: starts.length > 0 && ends.length > 0 ? Date.parse(ends.at(-1)) - Date.parse(starts[0]) : null,
+    costUsd: roundUsd(sumUsageValues(records.map((record) => record.costUsd)))
+  };
+}
+
+async function recordPackageUsage(root, options, result) {
+  const spec = options.spec;
+  if (!existsSync(path.join(root, HARNESS_DIR, "specs", spec))) return null;
+  const usage = (await readSpecUsage(root, spec)) || emptySpecUsage(spec);
+  const key = String(Number(options.packageNumber) || options.packageNumber);
+  const record = normalizeUsageRecord(usage.packages[key]);
+  const start = await resolvePackageUsageStart(root, spec, usage, key);
+  const endedAt = result.executedAt || new Date().toISOString();
+  const segment = await measureUsageSegment(root, start.startedAt, endedAt, { ...options, score: result.score });
+  if (options.bug) segment.bug = options.bug;
+  usage.packages[key] = summarizePackageSegments({
+    startedAt: record.startedAt || start.startedAt,
+    startedAtSource: record.startedAtSource || start.source,
+    segments: [...record.segments, segment]
+  });
+
+  const specPath = path.join(root, HARNESS_DIR, "specs", spec, "spec.md");
+  const declared = existsSync(specPath) ? parseSpecPackageRows(await readFile(specPath, "utf8")).integers : new Set();
+  usage.totals = computeUsageTotals(usage.packages);
+  usage.final = declared.size > 0 && [...declared].every((number) => usage.packages[String(number)]?.score === 1);
+  usage.updatedAt = endedAt;
+  await writeSpecUsage(root, spec, usage);
+  return usage;
+}
+
+function formatUsageTokens(value) {
+  return typeof value === "number" ? value.toLocaleString("pt-BR") : "-";
+}
+
+function formatUsageDuration(ms) {
+  if (typeof ms !== "number") return "-";
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
+function formatUsageCost(value) {
+  return typeof value === "number" ? `US$ ${value.toFixed(value < 1 ? 4 : 2)}` : "-";
+}
+
+// Visao do dashboard: custo gravado por segmento; so estima segmentos com tokens e sem preco gravado.
+function buildDashboardUsage(usage, currentPrice = resolveTokenPrice()) {
+  if (!usage) return null;
+  const packages = Object.entries(usage.packages || {})
+    .map(([number, raw]) => [number, normalizeUsageRecord(raw)])
+    .filter(([, record]) => record.segments.length > 0)
+    .map(([number, record]) => {
+      const prices = record.segments.map((segment) => priceUsageSegment(segment));
+      const costEstimated = prices.some((price) => price.costEstimated);
+      const segmentCosts = prices.map((price) => price.costUsd);
+      const last = record.segments.at(-1);
+      const lastPrice = prices.at(-1)?.pricePerMillionUsd ?? null;
+      return {
+        number: Number(number),
+        startedAt: record.startedAt || record.segments[0].startedAt || null,
+        endedAt: last.endedAt,
+        tokens: sumUsageTokens(record.segments.map((segment) => segment.tokens)),
+        source: [...new Set(record.segments.filter((segment) => segment.tokens).map((segment) => segment.source))].join("+") || "unavailable",
+        activeMs: sumUsageValues(record.segments.map((segment) => segment.activeMs)),
+        wallMs: sumUsageValues(record.segments.map((segment) => segment.wallMs)),
+        pricePerMillionUsd: lastPrice,
+        costIncomplete: prices.some((price) => price.costIncomplete),
+        costUsd: roundUsd(sumUsageValues(segmentCosts)),
+        costEstimated,
+        agents: [...new Set(record.segments.map((segment) => segment.agent || "auto"))],
+        attempts: record.segments.length
+      };
+    })
+    .sort((a, b) => a.number - b.number);
+  if (packages.length === 0) return null;
+  return {
+    final: usage.final === true,
+    currentPricePerMillionUsd: currentPrice,
+    priceHistory: tokenPriceHistory(),
+    packages,
+    totals: {
+      agents: [...new Set(packages.flatMap((pkg) => pkg.agents))],
+      tokens: sumUsageTokens(packages.map((pkg) => pkg.tokens)),
+      activeMs: sumUsageValues(packages.map((pkg) => pkg.activeMs)),
+      wallMs: sumUsageValues(packages.map((pkg) => pkg.wallMs)),
+      costUsd: roundUsd(sumUsageValues(packages.map((pkg) => pkg.costUsd))),
+      costEstimated: packages.some((pkg) => pkg.costEstimated),
+      packagesWithoutTokens: packages.filter((pkg) => !pkg.tokens).length,
+      packagesWithoutCost: packages.filter((pkg) => pkg.tokens && pkg.costUsd === null).length,
+      costIncomplete: packages.some((pkg) => pkg.costIncomplete)
+    }
+  };
+}
+
+async function buildDashboardBugs(root) {
+  const directory = path.join(root, HARNESS_DIR, "bugs");
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const specsDirectory = path.join(root, HARNESS_DIR, "specs");
+  const specs = await readdir(specsDirectory, { withFileTypes: true }).catch(() => []);
+  const linked = new Map();
+  for (const spec of specs) {
+    if (!spec.isDirectory()) continue;
+    const usage = await readSpecUsage(root, spec.name);
+    for (const [number, raw] of Object.entries(usage?.packages || {})) {
+      for (const segment of normalizeUsageRecord(raw).segments) {
+        if (!segment.bug) continue;
+        if (!linked.has(segment.bug)) linked.set(segment.bug, []);
+        linked.get(segment.bug).push({ spec: spec.name, package: Number(number), segment });
+      }
+    }
+  }
+  const bugs = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory() || !existsSync(path.join(directory, entry.name, "bug.md"))) continue;
+    const own = await readUsageFile(path.join(directory, entry.name, USAGE_FILE_NAME));
+    const packages = { ...(own?.packages || {}) };
+    const references = [];
+    let number = Math.max(0, ...Object.keys(packages).map(Number));
+    for (const ref of linked.get(entry.name) || []) {
+      packages[String(++number)] = { startedAt: ref.segment.startedAt, segments: [ref.segment] };
+      references.push({ spec: ref.spec, package: ref.package });
+    }
+    bugs.push({ name: entry.name, references, usage: buildDashboardUsage({ packages, final: false }) });
+  }
+  return bugs;
+}
+
+function summarizeDashboardUsage(specs) {
+  const measured = specs.filter((spec) => spec.usage);
+  const sum = (values) => {
+    const known = values.filter((value) => typeof value === "number");
+    return known.length > 0 ? known.reduce((total, value) => total + value, 0) : null;
+  };
+  const costUsd = sum(measured.map((spec) => spec.usage.totals.costUsd));
+  return {
+    specs: measured.length,
+    tokens: sum(measured.map((spec) => spec.usage.totals.tokens?.total)),
+    activeMs: sum(measured.map((spec) => spec.usage.totals.activeMs)),
+    costUsd: costUsd === null ? null : Math.round(costUsd * 1e6) / 1e6,
+    costEstimated: measured.some((spec) => spec.usage.totals.costEstimated),
+    currentPricePerMillionUsd: resolveTokenPrice()
+  };
+}
+
+function formatDashboardUsageCost(usageLike) {
+  if (!usageLike) return "-";
+  if (typeof usageLike.costUsd !== "number") return usageLike.tokens ? "sem preco" : "-";
+  return `${formatUsageCost(usageLike.costUsd)}${usageLike.costEstimated ? " (estimado)" : ""}${usageLike.costIncomplete ? " (parcial: falta preco)" : ""}`;
+}
+
+function formatPackageUsageLine(packageNumber, usage) {
+  if (!usage) return "[pbq] Consumo: spec sem pasta; nada registrado.";
+  const record = usage.packages[String(Number(packageNumber) || packageNumber)];
+  const segment = record.segments?.at(-1) || {};
+  const totals = usage.totals || {};
+  const packageCost = record.costUsd === null ? (record.tokens ? "preco nao configurado" : "-") : formatUsageCost(record.costUsd);
+  return [
+    `[pbq] Consumo package ${packageNumber}: tokens ${formatUsageTokens(record.tokens?.total)} (${record.source}), tempo ativo ${formatUsageDuration(record.activeMs)}, custo ${packageCost}; esta execucao (#${record.attempts}): ${segment.tokens ? `+${formatUsageTokens(segment.tokens.total)}` : "sem novos"} tokens`,
+    `[pbq] Consumo spec${usage.final ? " (final)" : " (parcial)"}: tokens ${formatUsageTokens(totals.tokens?.total)}, tempo ativo ${formatUsageDuration(totals.activeMs)}, custo ${formatUsageCost(totals.costUsd)}`
+  ].join("\n");
 }
 
 const DASHBOARD_FLOW_STAGES = [
@@ -3044,6 +3770,106 @@ function buildDashboardFlow(spec, pkg = null) {
   return nodes;
 }
 
+function buildSpecReviewContext(spec) {
+  const snapshot = [`Status da spec: ${spec.status}; pasta: ${spec.materialized ? "presente" : "ausente"}.`];
+  const focus = [];
+  const progressPackage = Number(spec.progress.currentPackage) || null;
+  const roadmapPackage = Number(spec.currentPackage) || null;
+  const current = progressPackage || roadmapPackage;
+  const ambiguous = progressPackage && roadmapPackage && progressPackage !== roadmapPackage;
+  const done = (node) => ["reported", "verified", "skipped"].includes(node.state);
+  if (spec.status === "cancelado") {
+    snapshot.push("Spec cancelada; etapas e artefatos remanescentes nao implicam trabalho ativo.");
+    focus.push("[Contexto] Spec cancelada: avaliar somente se ha pendencia de encerramento ou dependencia ativa; nao propor retomada sem decisao do usuario.");
+    return { snapshot, focus };
+  }
+  if (!spec.materialized && spec.status === "planejado") {
+    snapshot.push("Apenas no roadmap, sem pasta ou packages materializados.");
+    focus.push("[Planejamento] Avaliar relevancia e prioridade antes de iniciar a spec. Ausencia esperada de contrato, implementacao e testes nao e uma falha nem evidencia de execucao pendente.");
+    return { snapshot, focus };
+  }
+  if (spec.status === "bloqueado") focus.push("[P1] Spec bloqueada: identificar o bloqueio registrado e a decisao ou dependencia necessaria antes de sugerir continuidade.");
+  if (ambiguous) focus.push(`[P1] Package atual divergente: progress=${progressPackage}, roadmap=${roadmapPackage}. Esclarecer a atribuicao do quadro antes de inferir pendencias das etapas.`);
+  if (!spec.artifacts?.spec) focus.push("[P1] Artefato spec.md ausente: conferir a origem e o escopo registrado; nao classificar isto como simples atualizacao de status.");
+  for (const pkg of spec.packages.length ? spec.packages : [null]) {
+    const label = pkg ? `Package ${pkg.number}` : "Quadro da spec";
+    const nodes = buildDashboardFlow(spec, pkg);
+    const unresolvedSensors = pkg ? pkg.requiredSensors.filter((required) => !pkg.evaluationSensors.some((sensor) => sensor.name === required.name && sensor.status === "passou")) : [];
+    const failures = pkg ? pkg.evaluationSensors.filter((sensor) => sensor.status === "falhou") : [];
+    const approved = pkg?.evaluationExists && pkg.score === 1 && !unresolvedSensors.length && !failures.length;
+    const assigned = !ambiguous && (pkg ? current === pkg.number : !spec.packages.length);
+    const historicalAccepted = pkg && !assigned && approved && pkg.contractExists;
+    snapshot.push(`${label}: contrato=${pkg ? pkg.contractExists ? "presente" : "ausente" : "sem package"}; evaluation=${pkg?.evaluationExists ? `Score ${pkg.score ?? "ausente"}` : "sem registro"}.`);
+    if (historicalAccepted) {
+      snapshot.push(`${label}: aceite registrado por evaluation consistente. Quadro atual nao atribuido a este package; nao reabrir etapas historicas por ausencia de quadro individual.`);
+      continue;
+    }
+    if (assigned) snapshot.push(...nodes.map((node) => `${label} / ${node.title}: ${node.label}; fonte=${node.source || "sem registro"}.`));
+    else snapshot.push(`${label}: quadro de etapas nao atribuivel; nao herdar estados do package atual.`);
+    if (pkg?.evaluationSensors.length) snapshot.push(`${label} / sensores: ${pkg.evaluationSensors.map((sensor) => `${sensor.name}=${sensor.status}`).join(", ")}.`);
+    let qaHandled = false;
+    if (pkg?.evaluationExists) {
+      qaHandled = true;
+      if (pkg.score === 0 || failures.length) {
+        focus.push(`[P1] ${label}: falha real de QA registrada (Score ${pkg.score ?? "ausente"}${failures.length ? `; sensores: ${failures.map((sensor) => sensor.name).join(", ")}` : ""}). Investigar evidencia da reprovacao; nao reduzir a uma atualizacao documental.`);
+      } else if (!approved) {
+        focus.push(`[P1] ${label}: evidencia de QA incompleta ou inconsistente (Score ${pkg.score ?? "ausente"}; sensores obrigatorios sem aprovacao: ${unresolvedSensors.map((sensor) => sensor.name).join(", ") || "conferir evaluation"}). Priorizar esta divergencia antes de hipoteses de simples atualizacao de registro.`);
+      } else if (nodes[3].state === "conflict") {
+        focus.push(`[P2] ${label}: divergencia de registro de QA. A evaluation registra Score 1 e sensores aprovados, mas o progress diverge. Conferir datas e evidencias atuais; pode faltar sincronizar o quadro, sem repetir testes por rotina.`);
+      }
+    }
+    if (pkg && !pkg.contractExists) focus.push(`[P2] ${label}: contrato ausente. Verificar se este package e trabalho futuro ainda nao iniciado ou se falta um artefato exigido; nao presumir validacao executada.`);
+    if (!assigned) {
+      if (pkg && !pkg.evaluationExists) focus.push(`[P2] ${label}: sem evaluation e sem quadro individual atribuivel. Distinguir package futuro, trabalho ainda pendente e falta de registro antes de sugerir execucao; nao herdar etapas atuais.`);
+      continue;
+    }
+    for (const node of nodes) {
+      if (done(node) || node.state === "artifact" || node.index === 3 && qaHandled || node.index === 1 && pkg && !pkg.contractExists) continue;
+      const prefix = `${label} / ${node.title}`;
+      if (["failed", "conflict"].includes(node.state)) {
+        focus.push(`[P1] ${prefix}: ${node.label}. Investigar a falha ou evidencia contraditoria antes de sugerir atualizacao de registro.`);
+      } else if (node.index === 1 && pkg?.contractExists && ["reported", "verified"].includes(nodes[2].state) && approved && !nodes.some((other) => other.index !== 3 && ["failed", "conflict"].includes(other.state))) {
+        focus.push(`[P2] ${prefix}: hipotese prioritaria de atualizacao do registro da validacao. Contrato presente, implementacao concluida e QA com aceite consistente tornam plausivel uma lacuna documental. Procurar evidencia do contract-check antes de sugerir correcao do status; nao afirmar que foi executado nem refazer implementacao e testes.`);
+      } else if (node.index === 2 && approved && ["pending", "missing"].includes(node.state)) {
+        focus.push(`[P2] ${prefix}: possivel lacuna no registro da implementacao, pois ha aceite de QA. Conferir diff, contrato e evidencias; testes aprovados nao provam esta etapa nem justificam refaze-la automaticamente.`);
+      } else if (node.index === 4 && ["pending", "missing"].includes(node.state)) {
+        focus.push(`[P2] ${prefix}: conferir se falta sincronizar o roadmap com o resultado registrado e o proximo passo, sem reabrir etapas concluidas.`);
+      } else if (node.state === "running") {
+        focus.push(`[P2] ${prefix}: em andamento. Identificar trabalho restante e impedimentos dentro do contrato; nao tratar como mera atualizacao documental sem evidencia.`);
+      } else {
+        focus.push(`[P2] ${prefix}: ${node.label}. Conferir o registro e a necessidade atual desta etapa; sem registro nao significa nao executado e pendente nao autoriza refazer etapas concluidas.`);
+      }
+    }
+    if (pkg && nodes[3].state === "reported" && !pkg.evaluationExists) focus.push(`[P2] ${label}: QA declarado concluido sem evaluation. Procurar o registro do aceite antes de propor executar testes novamente.`);
+  }
+  if (!focus.length) focus.push("[Sem pendencias registradas] As etapas atribuidas estao concluidas ou nao se aplicam e os aceites existentes sao consistentes. Resumir o resultado; nao reabrir trabalho nem executar auditoria generica. So apontar pendencia se os arquivos atuais trouxerem evidencia contraditoria.");
+  focus.sort((left, right) => Number(!left.startsWith("[P1]")) - Number(!right.startsWith("[P1]")));
+  return { snapshot, focus };
+}
+
+function buildSpecReviewPrompt(root, spec) {
+  const directory = `${HARNESS_DIR}/specs/${spec.name}`;
+  const context = buildSpecReviewContext(spec);
+  return [
+    `Analise e avalie as pendencias da spec "${spec.name}" no repositorio "${root}".`,
+    "",
+    "RETRATO DO SNAPSHOT (confirmar nos arquivos atuais)",
+    ...context.snapshot,
+    "",
+    "FOCO DA ANALISE PARA ESTE ESTADO",
+    ...context.focus,
+    "",
+    "Leia as instrucoes dos agentes deste projeto, a constitution em .plan-build-qa/constitution/ e a linha desta spec em .plan-build-qa/roadmap.md.",
+    `Confira ${directory}/spec.md, ${directory}/progress.md, ${directory}/contracts/ e ${directory}/evaluations/, alem de .plan-build-qa/sensors.json.`,
+    "Consulte o codigo e os testes relacionados apenas para esclarecer as pendencias e hipoteses acima. Confirme os arquivos atuais; o snapshot pode estar desatualizado.",
+    "Preserve como OK as etapas concluidas e as que nao se aplicam; nao reabra nem reexecute trabalho sem evidencia contraditoria. A existencia de etapas posteriores concluidas sugere hipoteses de registro, nao comprova a execucao de etapas anteriores.",
+    "Se a pasta ou algum artefato nao existir, registre a ausencia sem criar documentos nem presumir que a etapa foi ou nao foi executada.",
+    "Avalie a relevancia de cada pendencia real e distinga trabalho restante, falta de evidencia e atualizacao documental. Para cada achado, apresente package/etapa, evidencia com caminho e linha quando disponivel, impacto, prioridade e proximo passo recomendado. Se nao houver pendencias, informe isso sem inventar tarefas.",
+    "Indique comandos de validacao somente quando necessarios ao diagnostico e destaque decisoes que dependem do usuario.",
+    `Limite a analise a "${spec.name}" e suas dependencias diretas. Apenas analise e recomende: nao implemente, nao altere arquivos e nao encerre packages.`
+  ].join("\n");
+}
+
 function renderDashboardHtml(dashboard) {
   const escape = escapeHtml;
   const initialSpec = Math.max(0, dashboard.specs.findIndex((spec) => spec.status === "em andamento"));
@@ -3081,11 +3907,19 @@ function renderDashboardHtml(dashboard) {
     return { status, color, count, gradient: `${color} ${from}% ${cumulative}%` };
   });
   const donut = dashboard.specs.length ? statusParts.map((part) => part.gradient).join(",") : "#e5e9ef 0% 100%";
+  const usageCell = (usage) => usage
+    ? `<span class="usage-tokens">${escape(formatUsageTokens(usage.totals.tokens?.total))} tokens</span><span class="spec-meta">${escape(formatUsageDuration(usage.totals.activeMs))} ativo${usage.totals.agents?.length ? " &middot; " + escape(usage.totals.agents.join(", ")) : ""} &middot; ${escape(formatDashboardUsageCost(usage.totals))}${usage.final ? "" : " &middot; parcial"}</span>`
+    : `<span class="spec-meta">-</span>`;
+  const packageUsage = (usage) => usage
+    ? `<span>Tokens: ${escape(formatUsageTokens(usage.tokens?.total))} (${escape(usage.source)}${usage.agents?.length ? "; " + escape(usage.agents.join(", ")) : ""})</span><span>Tempo ativo: ${escape(formatUsageDuration(usage.activeMs))}</span><span>Custo: ${escape(formatDashboardUsageCost(usage))}${usage.pricePerMillionUsd !== null ? ` &middot; US$ ${escape(String(usage.pricePerMillionUsd))}/1M` : ""}</span>`
+    : `<span>Consumo: -</span>`;
+  const usageSummary = dashboard.summary.usage || {};
+  const bugRows = (dashboard.bugs || []).map((bug) => `<tr><th scope="row">${escape(bug.name)}</th><td>${usageCell(bug.usage)}</td><td>${bug.references.map((ref) => escape(ref.spec) + " / Package " + escape(ref.package)).join("<br>") || "Investigacao independente"}</td></tr>`).join("");
   const tableRows = dashboard.specs.map((spec, index) => {
     const flow = buildDashboardFlow(spec, currentPkg(spec));
     const attributes = `data-spec-name="${escape(spec.name.toLowerCase())}" data-spec-status="${escape(spec.status)}" data-spec-integrity="${escape(spec.integrity)}" data-spec-updated-at="${escape(spec.updatedAt || "")}" data-spec-number="${escape(String(specSequenceNumber(spec)))}"`;
-    return `<tr class="gantt-row" ${attributes}><th scope="row"><button type="button" class="spec-link" data-open-flow="${index}">${escape(spec.name.replace(/^spec-/, ""))}</button><span class="spec-meta">${escape(spec.updatedAt || "Sem data")} &middot; ${spec.materialized ? "spec materializada" : "apenas no roadmap"}</span></th><td><span class="integrity-label ${spec.integrity}" title="${escape(spec.integrityReason)}"><span class="dot"></span>${escape(spec.integrity)}</span></td><td><span class="badge neutral">${escape(spec.status)}</span></td><td class="numeric">${spec.packages.length}</td><td class="numeric">${spec.packages.filter((pkg) => pkg.evaluationExists).length}</td><td><div class="mini-pipeline" aria-label="Resumo das etapas">${flow.map((node) => `<span class="mini-step ${node.state}" title="${escape(node.title + ": " + node.label)}" aria-label="${escape(node.title + ": " + node.label)}">${flowIcon(node.state)}</span>`).join("")}</div></td><td><button type="button" class="text-button" data-open-flow="${index}" aria-label="Ver fluxo de ${escape(spec.name)}">Ver fluxo &#8599;</button></td></tr>
-      <tr class="gantt-detail-row" ${attributes}><td colspan="7"><details class="gantt-collapse"><summary>Ver packages (${spec.packages.length})${spec.integrity !== "healthy" ? ` &middot; ${escape(spec.integrityReason)}` : ""}</summary><div class="package-list">${spec.packages.length ? spec.packages.map((pkg) => `<button type="button" class="package-chip" data-open-flow="${index}" data-open-package="${pkg.number}"><strong>Package ${pkg.number}</strong><span>Contrato: ${pkg.contractExists ? "presente" : "ausente"}</span><span>Evaluation: ${pkg.evaluationExists ? "presente" : "ausente"}</span><span>Score: ${pkg.score ?? "sem registro"}</span></button>`).join("") : `<p class="empty">Nenhum package registrado.</p>`}</div></details></td></tr>`;
+    return `<tr class="gantt-row" ${attributes}><th scope="row"><button type="button" class="spec-link" data-open-flow="${index}">${escape(spec.name.replace(/^spec-/, ""))}</button><span class="spec-meta">${escape(spec.updatedAt || "Sem data")} &middot; ${spec.materialized ? "spec materializada" : "apenas no roadmap"}</span></th><td><span class="integrity-label ${spec.integrity}" title="${escape(spec.integrityReason)}"><span class="dot"></span>${escape(spec.integrity)}</span></td><td><span class="badge neutral">${escape(spec.status)}</span></td><td class="numeric">${spec.packages.length}</td><td class="numeric">${spec.packages.filter((pkg) => pkg.evaluationExists).length}</td><td><div class="mini-pipeline" aria-label="Resumo das etapas">${flow.map((node) => `<span class="mini-step ${node.state}" title="${escape(node.title + ": " + node.label)}" aria-label="${escape(node.title + ": " + node.label)}">${flowIcon(node.state)}</span>`).join("")}</div></td><td class="usage-cell" data-spec-usage-tokens="${spec.usage?.totals.tokens?.total ?? ""}">${usageCell(spec.usage)}</td><td><button type="button" class="text-button" data-open-flow="${index}" aria-label="Ver fluxo de ${escape(spec.name)}">Ver fluxo &#8599;</button><button type="button" class="text-button analysis-link" data-analysis-prompt="${index}" aria-haspopup="dialog" aria-controls="spec-analysis-dialog" aria-label="Analisar pendencias de ${escape(spec.name)}">Analisar pendencias</button></td></tr>
+      <tr class="gantt-detail-row" ${attributes}><td colspan="8"><details class="gantt-collapse"><summary>Ver packages (${spec.packages.length})${spec.integrity !== "healthy" ? ` &middot; ${escape(spec.integrityReason)}` : ""}</summary><div class="package-list">${spec.packages.length ? spec.packages.map((pkg) => `<button type="button" class="package-chip" data-open-flow="${index}" data-open-package="${pkg.number}"><strong>Package ${pkg.number}</strong><span>Contrato: ${pkg.contractExists ? "presente" : "ausente"}</span><span>Evaluation: ${pkg.evaluationExists ? "presente" : "ausente"}</span><span>Score: ${pkg.score ?? "sem registro"}</span>${packageUsage(pkg.usage)}</button>`).join("") : `<p class="empty">Nenhum package registrado.</p>`}</div></details></td></tr>`;
   }).join("");
   const warningRows = dashboard.specs.filter((spec) => spec.warnings.length || spec.integrity !== "healthy").map((spec) => {
     const reasons = [...new Set([...spec.warnings, ...(spec.integrity !== "healthy" ? [spec.integrityReason] : [])])];
@@ -3104,7 +3938,9 @@ function renderDashboardHtml(dashboard) {
 main { width: 100%; max-width:1680px;margin:auto;padding:30px 32px 42px;}h1,h2,h3,h4,p{margin:0}h1{font-size:27px;font-weight:650;letter-spacing:-.7px}h2{font-size:18px;font-weight:600;letter-spacing:-.3px}h3{font-size:16px;font-weight:600}h4{font-size:14px}p{color:var(--muted)}.page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:24px}.page-heading p{margin-top:4px}.readonly{background:#e8f4ee;color:#20815d;border:1px solid #d1e9dd;border-radius:5px;padding:6px 10px;font-size:12px;white-space:nowrap}.eyebrow{font-size:10px;font-weight:700;letter-spacing:1.4px;color:#8391a5;display:block;margin-bottom:7px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:22px}.metric{background:white;border:1px solid var(--line);border-radius:8px;padding:20px 22px;position:relative}.metric-icon{position:absolute;right:19px;top:19px;color:#92a6ba;background:#f1f5f9;border-radius:6px;padding:4px 9px;font-size:18px}.metric p{font-size:12px}.metric strong{display:block;font-size:32px;font-weight:600;letter-spacing:-1px;line-height:1.3;margin:8px 0}.metric small{color:var(--muted);font-size:11px}.positive{color:#11996c!important}.attention{color:#bf5d66!important}
 .overview-grid{display:grid;grid-template-columns:1.45fr 1fr;gap:22px;margin-bottom:26px}.panel{background:white;border:1px solid var(--line);border-radius:8px;min-width:0}.panel-header{padding:20px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px}.panel-header p{font-size:12px;margin-top:4px}.count-label{font-size:11px;font-weight:400;color:#8190a3;white-space:nowrap}.chart-content{padding:22px}.chart-legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:20px;font-size:11px;color:#748094}.chart-legend span{display:flex;align-items:center;gap:5px}.chart-legend i{height:8px;width:8px;border-radius:2px}.stage-bar-row{display:grid;grid-template-columns:162px minmax(50px,1fr) 52px;align-items:center;gap:10px;margin:14px 0}.stage-bar-label{font-size:12px}.stage-bar-label b{display:inline-block;color:#a3afbf;font-weight:500;width:27px;font-size:10px}.stacked-bar{height:16px;border-radius:3px;background:#edf0f5;display:flex;overflow:hidden}.stacked-bar i{height:100%;display:block}.bar-done{background:#22b77d}.bar-running{background:#42a9de}.bar-failed{background:#ed7a88}.bar-remaining{background:#e7ebf1}.stage-bar-row>strong{font-size:13px;text-align:right;font-weight:600}.stage-bar-row small{color:#9aa5b4;font-weight:400}.chart-note{font-size:11px;color:#8b97a7;margin-top:18px}.allocation{display:flex;align-items:center;justify-content:center;gap:30px;padding:34px 24px;min-height:275px}.donut{width:188px;height:188px;flex-shrink:0;border-radius:50%;display:grid;place-items:center}.donut-center{width:132px;height:132px;border-radius:50%;background:white;display:grid;align-content:center;text-align:center}.donut-center strong{font-size:31px;line-height:1.1;font-weight:600}.donut-center span{font-size:11px;color:var(--muted);margin-top:5px}.allocation-list{list-style:none;padding:0;margin:0;min-width:145px}.allocation-list li{display:grid;grid-template-columns:9px 1fr auto;gap:9px;align-items:center;margin:11px 0;font-size:12px}.allocation-list i{width:8px;height:8px;border-radius:2px}.allocation-list strong{font-weight:600}.allocation-list small{display:block;font-size:10px;color:var(--muted)}
 .flow-section{margin-bottom:26px;scroll-margin-top:152px}.section-tag{font-size:10px;color:#718096;background:#f4f7fa;padding:4px 8px;border-radius:4px}.flow-selectors{display:flex;gap:16px;padding:17px 22px;background:#fbfcfe;border-bottom:1px solid var(--line);flex-wrap:wrap}.filter-control{display:flex;flex-direction:column;gap:5px;min-width:145px}.filter-control>span{font-size:11px;font-weight:500;color:#7c8798}.filter-control select,.filter-control input{border:1px solid #dbe1e9;background:white;border-radius:5px;color:#334155;padding:9px 11px;max-width:100%;min-height:39px}.flow-selectors .filter-control:first-child{flex:1;min-width:220px}.flow-selectors .filter-control:last-child{width:170px}.flow-main{padding:22px}.flow-context{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:24px}.flow-context h3{overflow-wrap:anywhere}.flow-context p{font-size:12px;margin-top:4px}.pipeline{list-style:none;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:17px;margin:0}.flow-node{position:relative;background:#fcfdfe;border:1px solid var(--line);border-top:3px solid #bdc8d6;border-radius:6px;padding:16px 14px;min-width:0}.flow-node:not(:last-child):after{content:'→';position:absolute;right:-17px;top:27px;color:#9caabb;width:16px;text-align:center;font-size:16px}.flow-node.reported,.flow-node.verified{border-top-color:#24af7e}.flow-node.running{border-top-color:#41a5da}.flow-node.failed,.flow-node.conflict{border-top-color:#e36c7b}.flow-node.pending{border-top-color:#d2a858}.step-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.step-number{color:#9aa8b9;font-size:11px;letter-spacing:1px}.step-symbol{height:27px;width:27px;display:grid;place-items:center;border-radius:50%;background:#eaf0f5;color:#8090a4;font-weight:600}.reported .step-symbol,.verified .step-symbol{background:#e1f5eb;color:#12a270}.running .step-symbol{background:#e4f2fc;color:#278dc6}.failed .step-symbol,.conflict .step-symbol{background:#fce9ed;color:#d8546b}.flow-node h4{margin-bottom:6px;font-size:14px}.step-description{font-size:11px;min-height:36px;margin-bottom:15px;line-height:1.6}.badge{display:inline-flex;align-items:center;padding:4px 7px;border-radius:4px;font-size:10px;font-weight:500;line-height:1.4;gap:4px}.badge.reported,.badge.verified{color:#16885f;background:#e7f6ee}.badge.running{color:#237fae;background:#e7f3fc}.badge.pending{color:#9c741d;background:#fbf3df}.badge.failed,.badge.conflict{color:#bf4c62;background:#fcecf0}.badge.skipped,.badge.missing,.badge.neutral,.badge.artifact{color:#748295;background:#eef2f6}.evidence-note{font-size:11px;line-height:1.65;margin:13px 0;color:#738196}.evidence-source{border-top:1px solid #e7edf3;padding-top:10px;margin-top:12px}.evidence-source>span{display:block;color:#9aa6b5;font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}code{font-family:Consolas,monospace;font-size:10px;overflow-wrap:anywhere;color:#708197}.flow-legend{padding:0 22px 20px;display:flex;gap:8px;flex-wrap:wrap}.flow-evidence{display:grid;grid-template-columns:1fr 1.4fr;gap:24px;margin-top:24px;border-top:1px solid var(--line);padding-top:22px}.evidence-explainer p{font-size:11px;line-height:1.7;margin-top:8px;max-width:510px}.evidence-explainer strong{font-weight:600;color:#66778c}.section-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px}.sensor-table{width:100%;border-collapse:collapse;font-size:11px}.sensor-table th,.sensor-table td{text-align:left;border-bottom:1px solid #edf0f4;padding:9px 8px}.sensor-table thead th{background:#f5f7fa;color:#8491a2;font-size:10px;font-weight:500}.sensor-table tbody th{font-weight:500;overflow-wrap:anywhere}
-#overview,#integrity-matrix{scroll-margin-top:152px}.execution{margin-bottom:26px;scroll-margin-top:152px}.dashboard-filters{display:grid;grid-template-columns:minmax(200px,1.5fr) repeat(3,minmax(130px,1fr));gap:14px;padding:18px 22px}.table-scroll{overflow-x:auto}.spec-table{width:100%;border-collapse:collapse;min-width:1000px}.spec-table thead th{padding:13px 15px;font-size:10px;font-weight:500;color:#7e8fa6;text-align:left;background:#f1f4f8;white-space:nowrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.spec-table tbody th,.spec-table tbody td{padding:16px 15px;text-align:left;border-bottom:1px solid #edf0f4}.spec-table tbody th{width:34%;font-weight:500}.gantt-row:nth-of-type(4n+3){background:#fafbfd}.spec-link{border:0;background:none;padding:0;color:#253a50;font-size:12px;font-weight:600;text-align:left;overflow-wrap:anywhere}.spec-link:hover,.text-button:hover{color:#0f9f75}.spec-meta{display:block;font-size:10px;color:#9aa6b5;margin-top:5px}.integrity-label{font-size:10px;color:#73849a;display:inline-flex;gap:6px;align-items:center}.dot{width:6px;height:6px;background:#32b284;border-radius:50%;display:inline-block;flex-shrink:0}.warning .dot,.warning-dot{background:#d3a548}.critical .dot{background:#e06c7c}.numeric{font-size:12px;color:#60748b}.mini-pipeline{display:flex;align-items:center;gap:5px}.mini-step{width:22px;height:22px;display:grid;place-items:center;font-size:11px;border-radius:4px;background:#eef2f6;color:#97a6b6}.mini-step.reported,.mini-step.verified{background:#e2f6eb;color:#159969}.mini-step.running{background:#e3f1fc;color:#278dbd}.mini-step.pending{background:#fbf3e1;color:#aa822a}.mini-step.failed,.mini-step.conflict{background:#fbe8ee;color:#cf5c71}.text-button{background:none;border:0;padding:4px 0;font-size:11px;color:#60829d;white-space:nowrap}.gantt-detail-row td{padding:0 15px!important}.gantt-collapse summary{font-size:10px;color:#8998aa;cursor:pointer;padding:7px 0;overflow-wrap:anywhere}.package-list{display:flex;flex-wrap:wrap;gap:10px;padding:7px 0 15px}.package-chip{background:white;border:1px solid #e0e7ef;border-radius:5px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 14px;color:#7c8a9d;font-size:10px}.package-chip:hover{border-color:#45b99a}.package-chip strong{font-size:11px;color:#3b526b;margin-bottom:3px}.table-footer{padding:13px 22px;display:flex;justify-content:space-between;gap:10px;color:#8d9bad;font-size:11px;border-top:1px solid var(--line)}.empty{padding:20px;color:#8a98a8;font-size:12px}.warning-group{margin:0 22px;border-bottom:1px solid #edf0f4}.warning-group:last-child{border-bottom:0}.warning-group summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:14px 0;font-size:11px;overflow-wrap:anywhere}.warning-group summary .count-label{margin-left:auto}.warning-group ul{font-size:11px;color:#7b899c;padding-left:22px;line-height:1.8;margin:0 0 15px}.footer{font-size:10px;color:#8b99aa;display:flex;justify-content:space-between;gap:20px;margin-top:22px}.skip-link{position:absolute;left:20px;top:-100px;background:white;color:#192435;padding:10px;z-index:30}.skip-link:focus{top:10px}
+#overview,#integrity-matrix{scroll-margin-top:152px}.execution{margin-bottom:26px;scroll-margin-top:152px}.dashboard-filters{display:grid;grid-template-columns:minmax(200px,1.5fr) repeat(3,minmax(130px,1fr));gap:14px;padding:18px 22px}.table-scroll{overflow-x:auto}.spec-table{width:100%;border-collapse:collapse;min-width:1120px}.usage-cell{white-space:nowrap}.usage-tokens{display:block;font-weight:600}.spec-table thead th{padding:13px 15px;font-size:10px;font-weight:500;color:#7e8fa6;text-align:left;background:#f1f4f8;white-space:nowrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.spec-table tbody th,.spec-table tbody td{padding:16px 15px;text-align:left;border-bottom:1px solid #edf0f4}.spec-table tbody th{width:34%;font-weight:500}.gantt-row:nth-of-type(4n+3){background:#fafbfd}.spec-link{border:0;background:none;padding:0;color:#253a50;font-size:12px;font-weight:600;text-align:left;overflow-wrap:anywhere}.spec-link:hover,.text-button:hover{color:#0f9f75}.spec-meta{display:block;font-size:10px;color:#9aa6b5;margin-top:5px}.integrity-label{font-size:10px;color:#73849a;display:inline-flex;gap:6px;align-items:center}.dot{width:6px;height:6px;background:#32b284;border-radius:50%;display:inline-block;flex-shrink:0}.warning .dot,.warning-dot{background:#d3a548}.critical .dot{background:#e06c7c}.numeric{font-size:12px;color:#60748b}.mini-pipeline{display:flex;align-items:center;gap:5px}.mini-step{width:22px;height:22px;display:grid;place-items:center;font-size:11px;border-radius:4px;background:#eef2f6;color:#97a6b6}.mini-step.reported,.mini-step.verified{background:#e2f6eb;color:#159969}.mini-step.running{background:#e3f1fc;color:#278dbd}.mini-step.pending{background:#fbf3e1;color:#aa822a}.mini-step.failed,.mini-step.conflict{background:#fbe8ee;color:#cf5c71}.text-button{background:none;border:0;padding:4px 0;font-size:11px;color:#60829d;white-space:nowrap}.gantt-detail-row td{padding:0 15px!important}.gantt-collapse summary{font-size:10px;color:#8998aa;cursor:pointer;padding:7px 0;overflow-wrap:anywhere}.package-list{display:flex;flex-wrap:wrap;gap:10px;padding:7px 0 15px}.package-chip{background:white;border:1px solid #e0e7ef;border-radius:5px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 14px;color:#7c8a9d;font-size:10px}.package-chip:hover{border-color:#45b99a}.package-chip strong{font-size:11px;color:#3b526b;margin-bottom:3px}.table-footer{padding:13px 22px;display:flex;justify-content:space-between;gap:10px;color:#8d9bad;font-size:11px;border-top:1px solid var(--line)}.empty{padding:20px;color:#8a98a8;font-size:12px}.warning-group{margin:0 22px;border-bottom:1px solid #edf0f4}.warning-group:last-child{border-bottom:0}.warning-group summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:14px 0;font-size:11px;overflow-wrap:anywhere}.warning-group summary .count-label{margin-left:auto}.warning-group ul{font-size:11px;color:#7b899c;padding-left:22px;line-height:1.8;margin:0 0 15px}.footer{font-size:10px;color:#8b99aa;display:flex;justify-content:space-between;gap:20px;margin-top:22px}.skip-link{position:absolute;left:20px;top:-100px;background:white;color:#192435;padding:10px;z-index:30}.skip-link:focus{top:10px}
+
+.analysis-link{display:block;margin-top:8px;text-decoration:underline;text-underline-offset:3px}.prompt-dialog{width:min(760px,calc(100% - 32px));max-height:calc(100dvh - 32px);border:1px solid var(--line);border-radius:10px;padding:24px;color:var(--ink);background:white;overflow:auto;box-shadow:0 20px 70px #15213733}.prompt-dialog::backdrop{background:#15213788}.prompt-dialog-header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:18px}.prompt-dialog-header p{font-size:12px;margin-top:5px;overflow-wrap:anywhere}.prompt-dialog-header button{border:1px solid var(--line);border-radius:5px;background:#f7f9fb;padding:6px 12px;color:#526579}.prompt-dialog label{display:block;font-size:12px;color:#718096;margin-bottom:7px}.prompt-dialog textarea{width:100%;resize:vertical;min-height:260px;max-height:50dvh;border:1px solid #dbe1e9;border-radius:6px;background:#f8fafc;padding:14px;font:12px/1.7 Consolas,monospace;color:#334155;white-space:pre-wrap;overflow-wrap:anywhere}.prompt-dialog-actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:16px}.copy-prompt{border:0;border-radius:5px;background:#16875f;color:white;padding:10px 16px;font-weight:600;font-size:12px}.prompt-copy-status{font-size:12px;color:#61758b;flex:1;min-width:180px}
 @media(max-width:1150px){.allocation{gap:18px;padding:30px 18px}.donut{width:150px;height:150px}.donut-center{width:104px;height:104px}.pipeline{grid-template-columns:repeat(5,minmax(170px,1fr));min-width:920px}.flow-main{overflow-x:auto}.stage-bar-row{grid-template-columns:145px 1fr 46px}}
 @media(max-width:800px){main{padding:22px 16px}.topbar{padding:15px 18px;gap:16px}.brand small,.top-divider,.workspace-name{display:none}.snapshot{font-size:10px}.nav{padding:0 18px;gap:24px;font-size:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{padding:16px}.metric strong{font-size:27px}.metric-icon{display:none}.overview-grid{grid-template-columns:1fr}.allocation{min-height:220px;gap:34px}.page-heading{align-items:center}h1{font-size:23px}.readonly{font-size:10px}.panel-header{padding:17px 16px;align-items:flex-start}.flow-selectors,.dashboard-filters{padding:16px}.flow-main{padding:16px;overflow-x:visible}.flow-context{align-items:flex-start;flex-direction:column}.pipeline{min-width:0;grid-template-columns:1fr;gap:18px}.flow-node{padding:15px 16px}.flow-node:not(:last-child):after{content:'↓';right:auto;left:24px;top:auto;bottom:-19px}.step-top{margin-bottom:6px}.step-description{min-height:0;margin-bottom:10px}.evidence-note{margin:10px 0}.evidence-source{margin-top:8px}.flow-evidence{grid-template-columns:1fr}.flow-legend{padding:0 16px 18px}.dashboard-filters{grid-template-columns:1fr 1fr}.filter-control{min-width:0}.filter-control select{width:100%}.flow-selectors .filter-control:first-child{min-width:0;flex-basis:100%}.flow-selectors .filter-control:last-child{width:100%}.footer{flex-direction:column;gap:6px}.table-footer{flex-direction:column}.warning-group{margin:0 16px}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}@media print{.topbar,.nav,.dashboard-filters,.flow-selectors,.text-button{display:none}.pipeline{min-width:0}.flow-main{overflow:visible}main{padding:0}.spec-table{min-width:0}}
@@ -3116,10 +3952,43 @@ main { width: 100%; max-width:1680px;margin:auto;padding:30px 32px 42px;}h1,h2,h
 <section class="metrics" aria-label="Totais Gerais do projeto"><article class="metric"><span class="metric-icon" aria-hidden="true">&#9638;</span><p>Specs no projeto</p><strong>${dashboard.specs.length}</strong><small>${dashboard.summary.totals.materializedSpecs} materializadas &middot; ${dashboard.summary.totals.plannedOnlySpecs} apenas no roadmap</small></article><article class="metric"><span class="metric-icon" aria-hidden="true">&#9655;</span><p>Em andamento</p><strong>${dashboard.summary.specsByStatus["em andamento"] || 0}</strong><small>Specs com trabalho em curso no roadmap</small></article><article class="metric"><span class="metric-icon positive" aria-hidden="true">&#10003;</span><p>Packages com Score 1</p><strong class="positive">${dashboard.specs.reduce((sum, spec) => sum + spec.packages.filter((pkg) => pkg.score === 1).length, 0)}<span style="font-size:15px;color:#9ba6b5;font-weight:400"> / ${dashboard.summary.totals.packages}</span></strong><small>Resultado informado nas evaluations</small></article><article class="metric"><span class="metric-icon attention" aria-hidden="true">!</span><p>Specs com alertas</p><strong class="attention">${dashboard.summary.integrity.warning + dashboard.summary.integrity.critical}</strong><small>${dashboard.summary.integrity.critical} critical &middot; ${dashboard.summary.integrity.warning} warning</small></article></section>
 <section class="overview-grid" aria-label="Resumo global do projeto"><article class="panel"><div class="panel-header"><div><h2>Registro das etapas</h2><p>Conclusoes registradas por etapa &middot; quadro do package atual de cada spec</p></div><span class="section-tag">GLOBAL</span></div><div class="chart-content"><div class="chart-legend"><span><i class="bar-done"></i>Com conclusao</span><span><i class="bar-running"></i>Em andamento</span><span><i class="bar-failed"></i>Falha / divergencia</span><span><i class="bar-remaining"></i>Outros estados</span></div>${bars}<p class="chart-note">Declaracoes do progress e resultados de evaluations. Ausencia de registro nao comprova que a etapa nao ocorreu.</p></div></article><article class="panel"><div class="panel-header"><div><h2>Distribuicao das specs</h2><p>Status registrados no roadmap</p></div><span class="section-tag">GLOBAL</span></div><div class="allocation"><div class="donut" style="background:conic-gradient(${donut})" role="img" aria-label="Distribuicao por status; valores na lista ao lado"><div class="donut-center"><strong>${dashboard.specs.length}</strong><span>specs no projeto</span></div></div><ul class="allocation-list">${statusParts.map((part) => `<li><i style="background:${part.color}"></i><span>${statusLabels[part.status]}</span><strong>${part.count}<small>${dashboard.specs.length ? Math.round(part.count / dashboard.specs.length * 100) : 0}%</small></strong></li>`).join("")}</ul></div></article></section>
 <section class="panel flow-section" id="pbq-flow"><header class="panel-header"><div><h2>O fluxo do PBQ</h2><p>Especificar &rarr; validar o contrato &rarr; implementar &rarr; testar &rarr; registrar o resultado</p></div><span class="section-tag">5 ETAPAS</span></header><div class="flow-selectors"><label class="filter-control"><span>Spec em acompanhamento</span><select id="flow-spec" ${dashboard.specs.length ? "" : "disabled"}>${dashboard.specs.map((spec, index) => `<option value="${index}" ${index === initialSpec ? "selected" : ""}>${escape(spec.name)} &middot; ${escape(spec.status)}</option>`).join("")}</select></label><label class="filter-control"><span>Package</span><select id="flow-package" ${dashboard.specs.length ? "" : "disabled"}><option value="0">Quadro da spec</option>${dashboard.specs[initialSpec]?.packages.map((pkg) => `<option value="${pkg.number}" ${pkg.number === initialPackage?.number ? "selected" : ""}>Package ${pkg.number}</option>`).join("") || ""}</select></label></div><div class="flow-main" id="flow-content" aria-live="polite">${dashboard.specs[initialSpec] ? renderFlow(dashboard.specs[initialSpec], initialPackage) : `<div class="empty">Nenhuma spec registrada. Adicione uma spec ao roadmap para acompanhar o fluxo.</div>`}</div><div class="flow-legend" aria-label="Legenda das etapas">${stageLegend}</div></section>
-<section class="panel execution" id="gantt-execution"><header class="panel-header"><div><h2>Specs e packages</h2><p>Abra uma spec para acompanhar o fluxo ou expanda seus packages.</p></div><span class="section-tag">${dashboard.specs.length} SPECS</span></header><div class="dashboard-filters" aria-label="Filtros das specs"><label class="filter-control"><span>Buscar spec</span><input id="filter-spec-text" type="search" placeholder="Nome da spec..."></label><label class="filter-control"><span>Status</span><select id="filter-spec-status"><option value="">Todos os status</option>${Object.keys(statusColors).map((status) => `<option value="${escape(status)}">${escape(status)}</option>`).join("")}</select></label><label class="filter-control"><span>Integridade</span><select id="filter-spec-integrity"><option value="">Todas</option><option value="healthy">healthy</option><option value="warning">warning</option><option value="critical">critical</option></select></label><label class="filter-control"><span>Ordenar</span><select id="filter-spec-sort"><option value="updated-desc">Mais atual &rarr; mais antiga</option><option value="updated-asc">Mais antiga &rarr; mais atual</option><option value="name-asc">Nome A &rarr; Z</option><option value="name-desc">Nome Z &rarr; A</option></select></label></div><div class="table-scroll"><table class="spec-table" id="gantt-grid"><thead><tr><th scope="col">Spec</th><th scope="col">Integridade</th><th scope="col">Status</th><th scope="col">Packages</th><th scope="col">Evaluations</th><th scope="col">Etapas PBQ</th><th scope="col">Acompanhar</th></tr></thead><tbody id="spec-rows">${tableRows}</tbody></table></div><p class="empty" id="filter-empty" ${dashboard.specs.length ? "hidden" : ""}>Nenhuma spec encontrada para os filtros selecionados.</p><div class="table-footer"><span id="filter-count">${dashboard.specs.length} de ${dashboard.specs.length} specs</span><span>Indicadores do topo representam o projeto inteiro.</span></div></section>
+<section class="panel execution" id="bug-usage"><header class="panel-header"><div><h2>Consumo por bug</h2><p>Investigacao e correcoes vinculadas. Consumo de correcoes ja esta incluido nas specs.</p></div></header><div class="table-scroll"><table class="spec-table"><thead><tr><th scope="col">Bug</th><th scope="col">Consumo</th><th scope="col">Correcoes vinculadas</th></tr></thead><tbody>${bugRows || '<tr><td colspan="3">Nenhum bug registrado.</td></tr>'}</tbody></table></div></section>
+<section class="panel execution" id="gantt-execution"><header class="panel-header"><div><h2>Specs e packages</h2><p>Abra uma spec para acompanhar o fluxo ou expanda seus packages.</p></div><span class="section-tag">${dashboard.specs.length} SPECS</span></header><div class="dashboard-filters" aria-label="Filtros das specs"><label class="filter-control"><span>Buscar spec</span><input id="filter-spec-text" type="search" placeholder="Nome da spec..."></label><label class="filter-control"><span>Status</span><select id="filter-spec-status"><option value="">Todos os status</option>${Object.keys(statusColors).map((status) => `<option value="${escape(status)}">${escape(status)}</option>`).join("")}</select></label><label class="filter-control"><span>Integridade</span><select id="filter-spec-integrity"><option value="">Todas</option><option value="healthy">healthy</option><option value="warning">warning</option><option value="critical">critical</option></select></label><label class="filter-control"><span>Ordenar</span><select id="filter-spec-sort"><option value="updated-desc">Mais atual &rarr; mais antiga</option><option value="updated-asc">Mais antiga &rarr; mais atual</option><option value="name-asc">Nome A &rarr; Z</option><option value="name-desc">Nome Z &rarr; A</option></select></label></div><div class="table-scroll"><table class="spec-table" id="gantt-grid"><thead><tr><th scope="col">Spec</th><th scope="col">Integridade</th><th scope="col">Status</th><th scope="col">Packages</th><th scope="col">Evaluations</th><th scope="col">Etapas PBQ</th><th scope="col">Consumo</th><th scope="col">Acompanhar</th></tr></thead><tbody id="spec-rows">${tableRows}</tbody></table></div><p class="empty" id="filter-empty" ${dashboard.specs.length ? "hidden" : ""}>Nenhuma spec encontrada para os filtros selecionados.</p><div class="table-footer"><span id="filter-count">${dashboard.specs.length} de ${dashboard.specs.length} specs</span><span id="usage-total">Consumo das specs: ${escape(formatUsageTokens(usageSummary.tokens))} tokens &middot; ${escape(formatUsageDuration(usageSummary.activeMs))} ativo &middot; ${escape(typeof usageSummary.costUsd === "number" ? formatUsageCost(usageSummary.costUsd) + (usageSummary.costEstimated ? " (estimado)" : "") : "custo -")} &middot; preco atual ${escape(usageSummary.currentPricePerMillionUsd === null || usageSummary.currentPricePerMillionUsd === undefined ? "nao configurado" : "US$ " + usageSummary.currentPricePerMillionUsd + "/1M")}</span><span>Indicadores do topo representam o projeto inteiro.</span></div></section>
 <section class="panel" id="integrity-matrix"><header class="panel-header"><div><h2>Integridade do harness</h2><p>Alertas nos artefatos, contratos e sensores</p></div><span class="section-tag">${dashboard.summary.integrity.healthy} HEALTHY</span></header>${warningRows || `<p class="empty">Nenhum alerta de integridade neste snapshot.</p>`}</section><footer class="footer"><span>PBQ &middot; Plan &rarr; Build &rarr; QA &middot; Estado derivado dos artefatos do projeto.</span><span>Gerado localmente &middot; Sem LLM na geracao &middot; Funciona offline</span></footer></main>
+<dialog id="spec-analysis-dialog" class="prompt-dialog" aria-labelledby="spec-analysis-title" aria-describedby="spec-analysis-context"><div class="prompt-dialog-header"><div><h2 id="spec-analysis-title">Analisar pendencias</h2><p id="spec-analysis-context"></p></div><form method="dialog"><button type="submit" aria-label="Fechar prompt">Fechar</button></form></div><label for="spec-analysis-text">Prompt para usar no agente</label><textarea id="spec-analysis-text" readonly spellcheck="false"></textarea><div class="prompt-dialog-actions"><button type="button" class="copy-prompt" id="copy-spec-prompt">Copiar prompt</button><span id="prompt-copy-status" class="prompt-copy-status" role="status" aria-live="polite"></span></div></dialog>
+<script id="pbq-analysis-prompts" type="application/json">${escapeScriptJson(JSON.stringify(dashboard.specs.map((spec) => buildSpecReviewPrompt(dashboard.root, spec))))}</script>
 ${flowTemplates}<script id="pbq-dashboard-data" type="application/json">${escapeScriptJson(JSON.stringify(dashboard))}</script><script>
 const initialDashboard=JSON.parse(document.getElementById('pbq-dashboard-data').textContent);
+const analysisPrompts=JSON.parse(document.getElementById('pbq-analysis-prompts').textContent);
+const promptDialog=document.getElementById('spec-analysis-dialog');
+const promptText=document.getElementById('spec-analysis-text');
+const promptStatus=document.getElementById('prompt-copy-status');
+let promptTrigger=null;
+for(const button of document.querySelectorAll('[data-analysis-prompt]')){
+  button.addEventListener('click',()=>{
+    const index=Number(button.dataset.analysisPrompt);
+    if(!initialDashboard.specs[index]||typeof analysisPrompts[index]!=='string')return;
+    promptTrigger=button;
+    document.getElementById('spec-analysis-context').textContent=initialDashboard.specs[index].name;
+    promptText.value=analysisPrompts[index];
+    promptStatus.textContent='Revise o prompt e copie para usar no agente.';
+    promptDialog.showModal();
+    promptText.setSelectionRange(0,0);
+    promptText.scrollTop=0;
+  });
+}
+promptDialog.addEventListener('close',()=>promptTrigger?.focus({preventScroll:true}));
+document.getElementById('copy-spec-prompt').addEventListener('click',async()=>{
+  try{
+    if(!navigator.clipboard?.writeText)throw new Error('Clipboard indisponivel');
+    await navigator.clipboard.writeText(promptText.value);
+    promptStatus.textContent='Prompt copiado.';
+  }catch{
+    promptText.focus();
+    promptText.select();
+    promptStatus.textContent='Copia automatica indisponivel. Copie o texto selecionado com Ctrl+C ou Cmd+C.';
+  }
+});
 const specSelect=document.getElementById('flow-spec'),packageSelect=document.getElementById('flow-package'),flowContent=document.getElementById('flow-content');
 function showFlow(){const template=document.getElementById('flow-'+specSelect.value+'-'+packageSelect.value);if(template)flowContent.replaceChildren(template.content.cloneNode(true));}
 function selectFlow(index,packageNumber){const spec=initialDashboard.specs[index];if(!spec)return;specSelect.value=String(index);packageSelect.replaceChildren(new Option('Quadro da spec','0'));for(const pkg of spec.packages)packageSelect.add(new Option('Package '+pkg.number,String(pkg.number)));const current=Number(spec.progress.currentPackage)||Number(spec.currentPackage);packageSelect.value=String(packageNumber??(spec.packages.some(pkg=>pkg.number===current)?current:0));showFlow();}
@@ -3228,8 +4097,21 @@ function renderDashboard(dashboard, options) {
   console.log("");
   console.log(sectionBox("Activity", [dashboard.activity], width));
   console.log("");
+  console.log(sectionBox("Consumo", renderUsageRows(dashboard.specs || []), width));
+  console.log("");
   const status = options.resume ? "resume" : "status";
   console.log(sectionBox("Run", [`mode ${status}   specs ${dashboard.rows.length}   sensors ${dashboard.sensors.length}`], width));
+}
+
+function renderUsageRows(specs) {
+  const measured = specs.filter((spec) => spec.usage);
+  if (measured.length === 0) return ["Nenhum consumo registrado (usage.json) ainda."];
+  const widths = [40, 14, 12, 18];
+  const output = [padColumns(["Spec", "Tokens", "Ativo", "Custo"], widths)];
+  for (const spec of measured) {
+    output.push(padColumns([spec.name, formatUsageTokens(spec.usage.totals.tokens?.total), formatUsageDuration(spec.usage.totals.activeMs), formatDashboardUsageCost(spec.usage.totals)], widths));
+  }
+  return output;
 }
 
 function renderSprintRows(rows) {
@@ -4209,6 +5091,12 @@ ${commandMd(project.commands.medium, "- Placeholder: nenhum comando medio detect
 Slow:
 
 ${commandMd(project.commands.slow, "- Placeholder: nenhum comando lento detectado.")}
+
+## Avaliacao de Testes Automatizados
+
+- Toda spec e todo bug preenchem \`Estrategia de Testes\`, avaliando testes unitarios, de integracao e e2e nivel a nivel: \`sim\` com cenario e local, ou \`nao\` com justificativa objetiva.
+- Todo bug recomenda ao menos um teste de regressao que reproduza o erro e falhe antes da correcao. Dispensa exige justificativa explicita no \`bug.md\`.
+- Testes marcados como \`sim\` entram em \`Testes Planejados\` e \`Criterios de Aceite\` do contrato e sao executados por um sensor obrigatorio.
 
 ## Verificacao Independente
 

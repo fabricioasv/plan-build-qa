@@ -98,6 +98,79 @@ confirmacao explicita item a item e sucesso remoto, atualizando `roadmap.md` (`S
 com a referencia em `Evidencia`) ou o `bug.md`/`progress.md` do bug — sem apagar a pasta local. Nunca
 cria trabalho novo no tracker e nunca sincroniza status de specs concluidas continuamente.
 
+### Configurar o backlog-sync
+
+O `backlog-sync` precisa de um MCP de tracker disponivel na **sessao do agente**. Para Azure DevOps,
+use o [servidor local oficial](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md).
+Os exemplos abaixo usam `YOUR_ORG` para o nome da organizacao (sem `https://dev.azure.com/`) e
+`YOUR_PROJECT` para o nome exato do projeto Azure DevOps. O servidor recebe a organizacao como
+argumento; `ado_mcp_project` define o projeto padrao. Confirme o projeto antes de arquivar: o nome
+do repositorio local nao determina o projeto Azure DevOps. O servidor requer Node.js 20 ou posterior.
+
+**Claude Code** — crie `.mcp.json` na raiz do repositorio:
+
+```json
+{
+  "mcpServers": {
+    "azure-devops": {
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "YOUR_ORG"],
+      "env": { "ado_mcp_project": "YOUR_PROJECT" }
+    }
+  }
+}
+```
+
+Reinicie o Claude Code e verifique com `claude mcp list`. Esse arquivo configura o projeto no Claude
+Code; uma entrada em `~/.claude.json` pode ter outro escopo e deve ser verificada no proprio cliente.
+
+**Codex** — adicione a `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.azure-devops]
+command = "npx"
+args = ["-y", "@azure-devops/mcp", "YOUR_ORG"]
+
+[mcp_servers.azure-devops.env]
+ado_mcp_project = "YOUR_PROJECT"
+```
+
+Reinicie o Codex e verifique com `codex mcp list`. CLI e extensao IDE compartilham essa configuracao.
+
+**Cursor** — crie `.cursor/mcp.json` na raiz do repositorio:
+
+```json
+{
+  "mcpServers": {
+    "azure-devops": {
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "YOUR_ORG"],
+      "env": { "ado_mcp_project": "YOUR_PROJECT" }
+    }
+  }
+}
+```
+
+Abra Cursor Settings > Tools & Integrations, habilite o servidor e reinicie/recarregue o Cursor.
+
+**Autenticacao:** nos tres exemplos, o metodo padrao e interativo. Na primeira chamada de uma
+ferramenta Azure DevOps, conclua o login aberto no navegador com uma conta que tenha acesso a
+`YOUR_ORG` e `YOUR_PROJECT`. Para usar Azure CLI em vez do login interativo, execute `az login` com
+essa conta e acrescente `"--authentication", "azcli"` ao fim de `args` no JSON, ou os mesmos dois
+valores ao array `args` no TOML. Se a sessao do Azure CLI expirar, repita `az login`, reinicie o
+cliente MCP e teste novamente. O servidor tambem aceita PAT com `--authentication pat`, mas exige
+`PERSONAL_ACCESS_TOKEN` no ambiente do cliente no formato base64 de `<email>:<pat>`; consulte a
+[documentacao de autenticacao](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md#authentication)
+para esse caso. Nunca coloque PAT, token, senha ou sua forma base64 no arquivo MCP ou no repositorio.
+
+**Verificacao:** depois de carregar o MCP, peca ao agente para listar os projetos Azure DevOps e ler
+`YOUR_PROJECT` usando uma ferramenta MCP. Confirme que ele dispoe de ferramenta MCP de escrita de
+work items. A existencia do arquivo ou o resultado de `mcp list` nao comprovam autenticacao nem
+permissao no projeto. Se a leitura do projeto falhar, confira organizacao, projeto, conta usada e
+autenticacao antes de executar `/backlog-sync`. O agente deve usar o projeto confirmado em cada
+operacao de arquivamento; `ado_mcp_project` e apenas um padrao. Para outro tracker, use a
+configuracao oficial do MCP desse tracker no cliente escolhido.
+
 ---
 
 ## Ecossistema de Sensores

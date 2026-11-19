@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +11,11 @@ function sha256Text(content) {
 }
 
 const root = await mkdtemp(path.join(tmpdir(), "pbq-init-"));
+// Isola a coleta de consumo: nenhum teste le transcripts reais de ~/.claude.
+process.env.PBQ_CLAUDE_PROJECTS_DIR = path.join(root, "__sem-transcripts-claude__");
+process.env.PBQ_CODEX_SESSIONS_DIR = path.join(root, "__sem-transcripts-codex__");
+delete process.env.PBQ_TOKEN_PRICE_HISTORY;
+delete process.env.PBQ_TOKEN_PRICE_USD_PER_MILLION;
 
 function formatTestSpecDateId(date) {
   const year = String(date.getFullYear()).slice(-2).padStart(2, "0");
@@ -398,6 +403,31 @@ Reverter fixture.
   assert.match(bugTemplate, /preenchido a partir de `\/test`/, "bug.md deve tratar Teste como registro externo");
   assert.match(bugTemplate, /rollback/, "bug.md deve exigir rollback");
 
+  // spec-261118-1bb3: specs e bugs avaliam testes unitarios, integracao e e2e
+  assert.match(bugTemplate, /^## Estrategia de Testes$/m, "bug.md deve conter Estrategia de Testes");
+  assert.match(bugTemplate, /\| Unitario \|[\s\S]*\| Integracao \|[\s\S]*\| E2E \|/, "bug.md deve avaliar unitario, integracao e e2e");
+  assert.match(bugTemplate, /teste de regressao que reproduza o bug e falhe antes da correcao/, "bug.md deve exigir teste de regressao");
+  assert.match(bugTemplate, /exige justificativa explicita/, "bug.md deve exigir justificativa para dispensar regressao");
+  assert.match(bugTemplate, /`\/bug` nao escreve testes/, "bug.md nao deve mandar /bug escrever testes");
+  assert.ok(bugTemplate.indexOf("## Estrategia de Testes") < bugTemplate.indexOf("## Correcao"), "Estrategia de Testes deve vir antes de Correcao");
+  for (const content of [claudeBugSkill, templateBugSkill]) {
+    assert.match(content, /\*\*REQUIRED\*\*: fill `## Estrategia de Testes` in `bug\.md`/, "bug skill deve exigir Estrategia de Testes");
+    assert.match(content, /regression test that reproduces the bug and fails before the fix/, "bug skill deve exigir teste de regressao");
+    assert.match(content, /`\/bug` never writes tests/, "bug skill nao deve escrever testes");
+  }
+  assert.equal(templateBugSkill, claudeBugSkill, "template bug skill deve ser identica a instalada");
+
+  const specTemplate = await readFile(path.join(root, ".plan-build-qa/harness/templates/spec.md"), "utf8");
+  assert.match(specTemplate, /^## Estrategia de Testes$/m, "spec.md deve conter Estrategia de Testes");
+  assert.match(specTemplate, /\| Unitario \|[\s\S]*\| Integracao \|[\s\S]*\| E2E \|/, "spec.md deve avaliar unitario, integracao e e2e");
+  assert.match(specTemplate, /`nao` exige justificativa objetiva/, "spec.md deve exigir justificativa para nao");
+  for (const content of [specSkill, templateSpecSkill]) {
+    assert.match(content, /\*\*REQUIRED\*\*: when creating a spec, fill `## Estrategia de Testes`/, "spec skill deve exigir Estrategia de Testes");
+    assert.match(content, /unit, integration and e2e/, "spec skill deve citar os tres niveis");
+    assert.match(content, /`## Testes Planejados`/, "spec skill deve levar testes ao contrato");
+  }
+  assert.equal(templateSpecSkill, specSkill, "template spec skill deve ser identica a instalada");
+
   // spec-260921-7a1b package-6: skill retro deve ser instalada nos 3 adapters, identica, sem editar constitution/sensores
   const claudeRetroSkill = await readFile(path.join(root, ".claude/skills/retro/SKILL.md"), "utf8");
   assert.match(claudeRetroSkill, /\/retro/, "claude retro skill deve mencionar /retro");
@@ -412,14 +442,19 @@ Reverter fixture.
   const templateRetroSkill = await readFile(path.join(cliDir, "templates/adapters/skills/retro/SKILL.md"), "utf8");
   assert.equal(templateRetroSkill, claudeRetroSkill, "template retro skill deve ser identica a instalada");
 
-  // spec-260922-8e1f package-1: skill backlog-sync deve ser instalada nos 3 adapters, identica,
-  // e conter as 4 regras de bloqueio (nunca cria trabalho novo, nunca apaga pasta local,
-  // exige confirmacao item a item, para sem MCP de tracker configurado)
+  // backlog-sync deve verificar MCP antes do arquivamento e apontar para o OVERVIEW
+  // quando indisponivel, sem duplicar instrucoes de configuracao na skill.
   const claudeBacklogSyncSkill = await readFile(path.join(root, ".claude/skills/backlog-sync/SKILL.md"), "utf8");
-  assert.match(claudeBacklogSyncSkill, /NEVER\*\* create a new work item/, "backlog-sync nao pode criar trabalho novo no tracker");
+  assert.match(claudeBacklogSyncSkill, /NEVER\*\* create a new active feature, task, or bug/, "backlog-sync nao pode criar trabalho ativo no tracker");
   assert.match(claudeBacklogSyncSkill, /NEVER\*\* delete a spec or bug folder from disk/, "backlog-sync nao pode apagar pasta local");
   assert.match(claudeBacklogSyncSkill, /explicit, item-by-item confirmation/, "backlog-sync exige confirmacao item a item");
-  assert.match(claudeBacklogSyncSkill, /If none is configured, stop and explain what is missing/, "backlog-sync deve parar sem MCP de tracker configurado");
+  assert.match(claudeBacklogSyncSkill, /Before listing candidates, check whether this session exposes a tracker MCP/, "backlog-sync deve fazer preflight do MCP antes de listar candidatos");
+  assert.match(claudeBacklogSyncSkill, /If the tracker MCP is missing or not usable, stop/, "backlog-sync deve parar sem MCP utilizavel");
+  assert.match(claudeBacklogSyncSkill, /Do not perform a test write/, "preflight nao deve escrever no tracker");
+  assert.match(claudeBacklogSyncSkill, /Active bugs remain local and active/, "bugs ativos devem ficar fora do arquivamento");
+  assert.match(claudeBacklogSyncSkill, /Only after the MCP confirms success with an id\/link/, "backlog-sync deve exigir confirmacao real do tracker antes de alterar localmente");
+  assert.match(claudeBacklogSyncSkill, /\.plan-build-qa\/OVERVIEW\.md.*Configurar o backlog-sync/s, "backlog-sync deve apontar para o guia de configuracao");
+  assert.doesNotMatch(claudeBacklogSyncSkill, /@azure-devops\/mcp|--authentication|ado_mcp_project/, "skill nao deve conter instrucoes de setup");
 
   const codexBacklogSyncSkill = await readFile(path.join(root, ".agents/skills/backlog-sync/SKILL.md"), "utf8");
   assert.match(codexBacklogSyncSkill, /\.claude\/skills\/backlog-sync\/SKILL\.md/);
@@ -440,6 +475,15 @@ Reverter fixture.
   const overview = await readFile(path.join(root, ".plan-build-qa/OVERVIEW.md"), "utf8");
   assert.match(overview, /mermaid/, "OVERVIEW.md deve conter blocos Mermaid");
   assert.match(overview, /Pipeline/, "OVERVIEW.md deve conter o diagrama de pipeline");
+  assert.match(overview, /### Configurar o backlog-sync/, "OVERVIEW deve explicar configuracao do backlog-sync");
+  for (const agent of ["Claude Code", "Codex", "Cursor"]) {
+    assert.match(overview, new RegExp(`\\*\\*${agent}\\*\\*`), `OVERVIEW deve cobrir ${agent}`);
+  }
+  assert.match(overview, /YOUR_ORG[\s\S]*YOUR_PROJECT[\s\S]*ado_mcp_project/, "OVERVIEW deve distinguir organizacao e projeto");
+  assert.match(overview, /login aberto no navegador[\s\S]*az login[\s\S]*--authentication/, "OVERVIEW deve explicar autenticacao interativa e Azure CLI");
+  assert.match(overview, /Nunca coloque PAT, token, senha/, "OVERVIEW deve manter segredos fora do MCP");
+  const templateOverview = await readFile(path.join(cliDir, "templates/harness/OVERVIEW.md"), "utf8");
+  assert.equal(overview, templateOverview, "OVERVIEW instalado e template devem ser identicos");
 
   const architecture = await readFile(path.join(root, ".plan-build-qa/constitution/architecture.md"), "utf8");
   assert.match(architecture, /Varredura Arquitetural Inicial/);
@@ -450,6 +494,8 @@ Reverter fixture.
   assert.match(testingConstitution, /registry de sensores globais reutilizaveis/, "testing constitution deve declarar registry global");
   assert.match(testingConstitution, /Sensor local: vive no `contracts\/package-N\.md`/, "testing constitution deve declarar sensor local em contrato");
   assert.match(testingConstitution, /Promocao local -> global e decisao explicita/, "testing constitution deve orientar promocao explicita");
+  assert.match(testingConstitution, /^## Avaliacao de Testes Automatizados$/m, "testing constitution deve exigir avaliacao de testes");
+  assert.match(testingConstitution, /Todo bug recomenda ao menos um teste de regressao/, "testing constitution deve exigir regressao em bugs");
 
   const contractTemplate = await readFile(path.join(root, ".plan-build-qa/harness/templates/contract.md"), "utf8");
   assert.match(contractTemplate, /\| Sensor \| Scope \| Comando \| Motivo \|/, "contract template deve conter colunas local/global");
@@ -457,6 +503,8 @@ Reverter fixture.
   assert.match(contractTemplate, /Scope: local.*Scope: package/s, "contract template deve orientar local/package");
   assert.match(contractTemplate, /pbq sensor add --scope global/, "contract template deve orientar criacao global");
   assert.match(contractTemplate, /Nao cadastre sensor local/, "contract template nao deve orientar local no registry");
+  assert.match(contractTemplate, /^## Testes Planejados$/m, "contract template deve conter Testes Planejados");
+  assert.match(contractTemplate, /teste de regressao que reproduz o erro/, "contract template deve citar regressao de bug");
 
   const evaluationTemplate = await readFile(path.join(root, ".plan-build-qa/harness/templates/evaluation.md"), "utf8");
   assert.match(evaluationTemplate, /Resumo De Sensores/);
@@ -670,6 +718,32 @@ Score: 1
     assert.deepEqual(materialized.artifacts, { spec: true, progress: true, roadmap: true });
     assert.deepEqual(plannedOnly.artifacts, { spec: false, progress: false, roadmap: true });
 
+    const promptJson = writtenHtml.split('<script id="pbq-analysis-prompts" type="application/json">')[1]?.split("</script>")[0];
+    assert.ok(promptJson, "spec-specific analysis prompts are embedded as safe JSON");
+    const prompts = JSON.parse(promptJson);
+    assert.equal(prompts.length, dashboardData.specs.length);
+    assert.equal((writtenHtml.match(/<button[^>]+data-analysis-prompt="/g) || []).length, dashboardData.specs.length, "each row has an analysis action");
+    for (let index = 0; index < dashboardData.specs.length; index++) {
+      const spec = dashboardData.specs[index];
+      const prompt = prompts[index];
+      assert.ok(prompt.includes(spec.name));
+      assert.ok(prompt.includes(dashboardFixtureRoot));
+      for (const artifact of ["spec.md", "progress.md", "contracts/", "evaluations/"]) {
+        assert.ok(prompt.includes(`.plan-build-qa/specs/${spec.name}/${artifact}`));
+      }
+      for (const instruction of ["constitution", "roadmap", "sensors.json", "codigo e os testes", "arquivos atuais", "ausencia sem criar documentos", "relevancia", "prioridade", "proximo passo", "nao implemente, nao altere arquivos e nao encerre packages"]) {
+        assert.ok(prompt.includes(instruction), `analysis instruction: ${instruction}`);
+      }
+      for (const other of dashboardData.specs) if (other.name !== spec.name) assert.ok(!prompt.includes(other.name), "prompt does not mix specs");
+    }
+    assert.ok(prompts[1].includes("[Planejamento]"), "planned-only specs focus on relevance before execution");
+    assert.ok(prompts[1].includes("Ausencia esperada"));
+    assert.ok(writtenHtml.includes('<dialog id="spec-analysis-dialog"'));
+    assert.ok(writtenHtml.includes('aria-haspopup="dialog"'));
+    assert.ok(writtenHtml.includes('<textarea id="spec-analysis-text" readonly'));
+    assert.ok(writtenHtml.includes('Copia automatica indisponivel'));
+    assert.ok(writtenHtml.includes('promptText.select()'));
+
     const serverPort = 43173;
     const liveDir = path.join(dashboardFixtureRoot, "dashboard-live");
     const dashboardServer = spawn(
@@ -786,6 +860,66 @@ Score: 1
     assert.match(historical, /data-stage="3" data-flow-state="missing"/);
     assert.match(historical, /data-stage="4" data-flow-state="verified"/);
     assert.doesNotMatch(historical, /data-flow-state="reported"/);
+    const reviewPrompt = (source) => JSON.parse(source.split('<script id="pbq-analysis-prompts" type="application/json">')[1].split("</script>")[0])[0];
+    const reviewFocus = (prompt) => prompt.split("FOCO DA ANALISE PARA ESTE ESTADO")[1].split("Leia as instrucoes")[0];
+    const originalRoadmap = await readFile(path.join(harness, "roadmap.md"), "utf8");
+    const allOk = progress.replace("| 2. contract (validacao) | pendente |", "| 2. contract (validacao) | ok |")
+      .replace("| 3. implement | em andamento |", "| 3. implement | ok |")
+      .replace("| 4. test/qa | nao-aplicavel |", "| 4. test/qa | ok |")
+      .replace("| 5. roadmap | falhou |", "| 5. roadmap | ok |");
+    await writeFile(path.join(specDir, "progress.md"), allOk);
+    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation);
+    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap.replace("| em andamento |", "| concluido |"));
+    const finishedPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(finishedPrompt).includes("[Sem pendencias registradas]"));
+    assert.ok(!reviewFocus(finishedPrompt).includes("[P1]"));
+    assert.ok(finishedPrompt.includes("nao reabrir etapas historicas"));
+    const pendingValidation = allOk.replace("| 2. contract (validacao) | ok |", "| 2. contract (validacao) | pendente |");
+    await writeFile(path.join(specDir, "progress.md"), pendingValidation);
+    const validationPrompt = reviewPrompt(await generateFlow());
+    assert.notEqual(validationPrompt, finishedPrompt, "same spec with different stages has different guidance");
+    assert.ok(reviewFocus(validationPrompt).includes("hipotese prioritaria de atualizacao do registro da validacao"));
+    assert.ok(reviewFocus(validationPrompt).includes("Procurar evidencia do contract-check"));
+    assert.ok(reviewFocus(validationPrompt).includes("nem refazer implementacao e testes"));
+    assert.ok(!reviewFocus(validationPrompt).includes("falha real de QA"));
+    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation.replace("Score: 1", "Score: 0").replace("passou", "falhou"));
+    const failedQaPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(failedQaPrompt).includes("falha real de QA"));
+    assert.ok(!reviewFocus(failedQaPrompt).includes("hipotese prioritaria"));
+    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation.replace("passou", "pendente"));
+    const inconsistentPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(inconsistentPrompt).includes("evidencia de QA incompleta ou inconsistente"));
+    assert.ok(reviewFocus(inconsistentPrompt).includes("one"));
+    assert.ok(!reviewFocus(inconsistentPrompt).includes("hipotese prioritaria"));
+    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation);
+    await writeFile(path.join(specDir, "progress.md"), allOk.replace("| 4. test/qa | ok |", "| 4. test/qa | pendente |"));
+    const staleQaPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(staleQaPrompt).includes("divergencia de registro de QA"));
+    assert.ok(reviewFocus(staleQaPrompt).includes("sem repetir testes por rotina"));
+    await rm(path.join(specDir, "evaluations/package-2.md"));
+    await writeFile(path.join(specDir, "progress.md"), allOk.replace("| 3. implement | ok |", "| 3. implement | em andamento |")
+      .replace("| 4. test/qa | ok |", "| 4. test/qa | pendente |")
+      .replace("| 5. roadmap | ok |", "| 5. roadmap | pendente |"));
+    const runningPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(runningPrompt).includes("Implementar: em andamento"));
+    assert.ok(reviewFocus(runningPrompt).includes("Identificar trabalho restante"));
+    assert.ok(reviewFocus(runningPrompt).includes("Testar e avaliar: Pendente"));
+    assert.ok(reviewFocus(runningPrompt).includes("conferir se falta sincronizar o roadmap"));
+    assert.ok(!reviewFocus(runningPrompt).includes("hipotese prioritaria"));
+    await writeFile(path.join(specDir, "progress.md"), allOk);
+    const missingEvaluationPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(missingEvaluationPrompt).includes("QA declarado concluido sem evaluation"));
+    await writeFile(path.join(specDir, "progress.md"), allOk.replace("Package 2", "Package 3"));
+    const ambiguousPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(ambiguousPrompt).includes("Package atual divergente"));
+    assert.ok(!reviewFocus(ambiguousPrompt).includes("hipotese prioritaria"));
+    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap.replace("| em andamento |", "| cancelado |"));
+    const cancelledPrompt = reviewPrompt(await generateFlow());
+    assert.ok(reviewFocus(cancelledPrompt).includes("Spec cancelada"));
+    assert.ok(!reviewFocus(cancelledPrompt).includes("[P1]"));
+    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap);
+    await writeFile(path.join(specDir, "progress.md"), progress);
+
     await writeFile(path.join(specDir, "evaluations/package-1.md"), evaluation.replace("passou", "pendente"));
     html = await generateFlow();
     assert.match(template(html, 1), /data-stage="4" data-flow-state="conflict"/, "Score 1 with pending mandatory sensor is inconsistent");
@@ -1518,6 +1652,167 @@ Nenhum.
     assert.doesNotMatch(evalBefore, /no-phase-sensor/, "package close --phase before nao deve incluir sensor sem phase (que e after)");
   } finally {
     await rm(phaseRoot, { recursive: true, force: true });
+  }
+
+  // spec-261118-5dd7 package-1: consumo de tokens/tempo por package em usage.json
+  const usageRoot = await mkdtemp(path.join(tmpdir(), "pbq-usage-"));
+  const usageProjectsDir = await mkdtemp(path.join(tmpdir(), "pbq-usage-claude-"));
+  try {
+    const initUsage = spawnSync(process.execPath, [cli, "init", usageRoot, "--agents", "claude"], { encoding: "utf8" });
+    assert.equal(initUsage.status, 0, initUsage.stderr || initUsage.stdout);
+    await writeFile(path.join(usageRoot, ".plan-build-qa/sensors.json"), JSON.stringify({ version: 2, sensors: [] }, null, 2));
+    const usageSpec = "spec-261118-abcd-usage";
+    const usageSpecDir = path.join(usageRoot, ".plan-build-qa/specs", usageSpec);
+    await mkdir(path.join(usageSpecDir, "contracts"), { recursive: true });
+    await writeFile(path.join(usageSpecDir, "spec.md"), "# Spec: Usage\n\n## Packages\n\n| Package | Objetivo | Estado | Sensores |\n| --- | --- | --- | --- |\n| 1 | a | em andamento | ok-local |\n| 2 | b | planejado | ok-local |\n");
+    const usageContract = (n) => `# Contract: Package ${n}\n\n## Objetivo\n\nMedir consumo.\n\n## Arquivos Permitidos\n\n- \`a.txt\`\n\n## Mudancas Permitidas\n\n- Teste.\n\n## Criterios de Aceite\n\n1. Sensor passa.\n\n## Sensores Obrigatorios\n\n| Sensor | Scope | Comando | Motivo |\n| --- | --- | --- | --- |\n| ok-local | local | \`node -e "process.exit(0)"\` | Check do teste |\n\n## Rollback\n\nRemover.\n`;
+    await writeFile(path.join(usageSpecDir, "contracts/package-1.md"), usageContract(1));
+    await writeFile(path.join(usageSpecDir, "contracts/package-2.md"), usageContract(2));
+    const usageEnv = { ...process.env, PBQ_CLAUDE_PROJECTS_DIR: usageProjectsDir };
+    delete usageEnv.PBQ_TOKEN_PRICE_USD_PER_MILLION;
+    const runUsage = (args, env = usageEnv) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env });
+    const readUsage = async () => JSON.parse(await readFile(path.join(usageSpecDir, "usage.json"), "utf8"));
+
+    const usageCheck = runUsage(["contract", "check", usageRoot, "--spec", usageSpec, "--package", "1"]);
+    assert.equal(usageCheck.status, 0, usageCheck.stderr || usageCheck.stdout);
+    const firstStart = (await readUsage()).packages["1"].startedAt;
+    assert.ok(firstStart, "contract check deve gravar startedAt do package");
+    const usageCheckAgain = runUsage(["contract", "check", usageRoot, "--spec", usageSpec, "--package", "1"]);
+    assert.equal(usageCheckAgain.status, 0, usageCheckAgain.stderr || usageCheckAgain.stdout);
+    assert.equal((await readUsage()).packages["1"].startedAt, firstStart, "segundo contract check nao deve sobrescrever startedAt");
+
+    // Simula package iniciado ha 1h e transcripts do Claude Code dentro/fora da janela.
+    const now = Date.now();
+    const at = (minutesAgo, extraMs = 0) => new Date(now - minutesAgo * 60000 + extraMs).toISOString();
+    const startedUsage = await readUsage();
+    startedUsage.packages["1"].startedAt = at(60);
+    await writeFile(path.join(usageSpecDir, "usage.json"), JSON.stringify(startedUsage, null, 2));
+    const assistant = (id, req, timestamp, usage, cwd = usageRoot) => JSON.stringify({
+      type: "assistant", requestId: req, timestamp, cwd,
+      message: { id, usage: { input_tokens: usage[0], output_tokens: usage[1], cache_creation_input_tokens: usage[2], cache_read_input_tokens: usage[3] } }
+    });
+    const transcriptDir = path.join(usageProjectsDir, usageRoot.replace(/[^a-zA-Z0-9]/g, "-"));
+    await mkdir(path.join(transcriptDir, "session-1", "subagents"), { recursive: true });
+    await writeFile(path.join(transcriptDir, "session-1.jsonl"), [
+      assistant("m1", "r1", at(50), [10, 20, 30, 40]),
+      assistant("m1", "r1", at(50, 1000), [10, 20, 30, 40]),
+      "{ linha malformada",
+      assistant("m2", "r2", at(48), [1, 2, 0, 0]),
+      assistant("m3", "r3", at(120), [1000, 0, 0, 0]),
+      assistant("m4", "r4", at(45), [5000, 0, 0, 0], path.join(path.dirname(usageRoot), "outro-repo"))
+    ].join("\n") + "\n");
+    await writeFile(path.join(transcriptDir, "session-1", "subagents", "agent-x.jsonl"), assistant("m5", "r5", at(46), [0, 100, 0, 0]) + "\n");
+
+    const closeUsage1 = runUsage(["package", "close", usageRoot, "--spec", usageSpec, "--package", "1", "--token-price", "2"]);
+    assert.equal(closeUsage1.status, 0, closeUsage1.stderr || closeUsage1.stdout);
+    assert.match(closeUsage1.stdout, /Consumo package 1: tokens 203 \(claude-code\)/, "package close deve imprimir consumo do package");
+    let usage = await readUsage();
+    const usagePkg1 = usage.packages["1"];
+    assert.equal(usagePkg1.source, "claude-code");
+    assert.deepEqual(usagePkg1.tokens, { input: 11, output: 122, cacheCreation: 30, cacheRead: 40, total: 203 }, "tokens devem ser deduplicados, incluir subagente e ignorar fora da janela/outro cwd");
+    assert.equal(usagePkg1.activeMs, 4 * 60000, "tempo ativo deve somar lacunas <= 5 min dentro da janela");
+    assert.equal(usagePkg1.pricePerMillionUsd, 2, "preco deve ser gravado no package");
+    assert.equal(usagePkg1.costUsd, 0.000406, "custo = total / 1e6 * preco");
+    assert.equal(usagePkg1.attempts, 1);
+    assert.equal(usage.final, false, "spec nao e final com package 2 pendente");
+
+    const closeUsage2 = runUsage(["package", "close", usageRoot, "--spec", usageSpec, "--package", "2", "--tokens", "1000000", "--active-minutes", "30", "--token-price", "5"]);
+    assert.equal(closeUsage2.status, 0, closeUsage2.stderr || closeUsage2.stdout);
+    usage = await readUsage();
+    assert.equal(usage.packages["2"].source, "manual");
+    assert.equal(usage.packages["2"].tokens.total, 1000000);
+    assert.equal(usage.packages["2"].startedAtSource, "previous-package", "sem contract check, inicio vem do fim do package anterior");
+    assert.equal(usage.packages["2"].costUsd, 5);
+    assert.equal(usage.packages["1"].costUsd, 0.000406, "preco novo nao altera custo ja gravado");
+    assert.equal(usage.packages["1"].pricePerMillionUsd, 2);
+    assert.equal(usage.totals.tokens.total, 1000203, "totais da spec somam tokens");
+    assert.equal(usage.totals.activeMs, 4 * 60000 + 30 * 60000, "totais da spec somam tempo ativo");
+    assert.equal(usage.totals.costUsd, 5.000406, "totais da spec somam custos gravados");
+    assert.equal(usage.final, true, "spec final apos ultimo package declarado com Score 1");
+
+    const noPriceSpec = "spec-261118-ef01-sem-transcript";
+    await mkdir(path.join(usageRoot, ".plan-build-qa/specs", noPriceSpec), { recursive: true });
+    await writeFile(path.join(usageRoot, ".plan-build-qa/specs", noPriceSpec, "spec.md"), "# Spec: Sem transcript\n");
+    runUsage(["package", "close", usageRoot, "--spec", noPriceSpec, "--package", "1"], { ...usageEnv, PBQ_CLAUDE_PROJECTS_DIR: path.join(usageProjectsDir, "inexistente") });
+    const unavailable = JSON.parse(await readFile(path.join(usageRoot, ".plan-build-qa/specs", noPriceSpec, "usage.json"), "utf8")).packages["1"];
+    assert.equal(unavailable.source, "unavailable", "sem transcripts a fonte deve ser unavailable");
+    assert.equal(unavailable.tokens, null, "sem transcripts tokens devem ser null, nunca 0");
+    assert.equal(unavailable.costUsd, null);
+    assert.equal(unavailable.pricePerMillionUsd, null, "sem preco configurado o registro grava null");
+
+    // spec-261118-5dd7 package-2: dashboard exibe consumo; preco atual so estima packages sem preco gravado
+    const estimatedSpec = "spec-261118-ab12-estimado";
+    await mkdir(path.join(usageRoot, ".plan-build-qa/specs", estimatedSpec), { recursive: true });
+    await writeFile(path.join(usageRoot, ".plan-build-qa/specs", estimatedSpec, "spec.md"), "# Spec: Estimado\n");
+    runUsage(["package", "close", usageRoot, "--spec", estimatedSpec, "--package", "1", "--tokens", "500000"]);
+    const usageDashboard = (env) => {
+      const run = runUsage(["dashboard", usageRoot, "--json"], env);
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      return JSON.parse(run.stdout);
+    };
+    const pricedDashboard = usageDashboard({ ...usageEnv, PBQ_TOKEN_PRICE_USD_PER_MILLION: "4" });
+    const dashUsageSpec = pricedDashboard.specs.find((spec) => spec.name === usageSpec);
+    assert.equal(dashUsageSpec.usage.totals.tokens.total, 1000203, "dashboard deve somar tokens da spec");
+    assert.equal(dashUsageSpec.usage.totals.costUsd, 5.000406, "dashboard deve usar custo gravado, nao o preco atual");
+    assert.equal(dashUsageSpec.usage.totals.costEstimated, false);
+    assert.equal(dashUsageSpec.usage.final, true);
+    assert.equal(dashUsageSpec.packages.find((pkg) => pkg.number === 1).usage.pricePerMillionUsd, 2, "package deve expor preco gravado");
+    const dashEstimated = pricedDashboard.specs.find((spec) => spec.name === estimatedSpec);
+    assert.equal(dashEstimated.usage.totals.costUsd, 2, "sem preco gravado, dashboard estima com o preco atual");
+    assert.equal(dashEstimated.usage.totals.costEstimated, true, "custo estimado deve ser sinalizado");
+    const dashUnavailable = pricedDashboard.specs.find((spec) => spec.name === noPriceSpec);
+    assert.equal(dashUnavailable.usage.totals.tokens, null, "spec sem tokens nao deve exibir 0");
+    assert.equal(dashUnavailable.usage.totals.costUsd, null);
+    assert.equal(pricedDashboard.summary.usage.currentPricePerMillionUsd, 4);
+    const unpricedDashboard = usageDashboard(usageEnv);
+    assert.equal(unpricedDashboard.specs.find((spec) => spec.name === estimatedSpec).usage.totals.costUsd, null, "sem preco atual nem gravado, custo e null");
+    const usageHtmlDir = path.join(usageRoot, "dash-out");
+    const usageHtmlRun = runUsage(["dashboard", usageRoot, "--output", usageHtmlDir], { ...usageEnv, PBQ_TOKEN_PRICE_USD_PER_MILLION: "4" });
+    assert.equal(usageHtmlRun.status, 0, usageHtmlRun.stderr || usageHtmlRun.stdout);
+    const usageHtml = await readFile(path.join(usageHtmlDir, "index.html"), "utf8");
+    assert.match(usageHtml, /<th scope="col">Consumo<\/th>/, "HTML deve ter coluna Consumo");
+    assert.match(usageHtml, /data-spec-usage-tokens="1000203"/, "HTML deve exibir tokens por spec");
+    assert.match(usageHtml, /\(estimado\)/, "HTML deve sinalizar custo estimado");
+    assert.match(usageHtml, /Tempo ativo:/, "HTML deve detalhar consumo por package");
+    assert.match(usageHtml, /preco atual US\$ 4\/1M/, "HTML deve mostrar o preco atual");
+
+    // spec-261118-5dd7 package-3: atribuicao exclusiva e incremental (sem dupla contagem em refechamento)
+    const reclose1 = runUsage(["package", "close", usageRoot, "--spec", usageSpec, "--package", "1", "--token-price", "10"]);
+    assert.equal(reclose1.status, 0, reclose1.stderr || reclose1.stdout);
+    usage = await readUsage();
+    assert.equal(usage.packages["1"].tokens.total, 203, "refechar sem novas entradas nao deve recontar tokens");
+    assert.equal(usage.packages["1"].costUsd, 0.000406, "refechar sem novas entradas nao deve alterar custo");
+    assert.equal(usage.packages["1"].attempts, 2);
+    assert.equal(usage.totals.tokens.total, 1000203, "refechar P1 nao deve absorver tokens de P2");
+    await appendFile(path.join(transcriptDir, "session-1.jsonl"), assistant("m6", "r6", new Date().toISOString(), [0, 7, 0, 0]) + "\n");
+    const reclose2 = runUsage(["package", "close", usageRoot, "--spec", usageSpec, "--package", "1", "--token-price", "10"]);
+    assert.equal(reclose2.status, 0, reclose2.stderr || reclose2.stdout);
+    usage = await readUsage();
+    assert.equal(usage.packages["1"].tokens.total, 210, "refechamento deve somar apenas a entrada nova");
+    assert.equal(usage.packages["1"].costUsd, 0.000476, "segmento novo usa o preco atual; anteriores mantem o preco gravado");
+    assert.equal(usage.packages["1"].segments[0].pricePerMillionUsd, 2, "preco do primeiro segmento continua gravado");
+    assert.equal(usage.packages["1"].segments.length, 3);
+
+    const rivalSpec = "spec-261118-cd34-concorrente";
+    const rivalSpecMd = path.join(usageRoot, ".plan-build-qa/specs", rivalSpec, "spec.md");
+    await mkdir(path.dirname(rivalSpecMd), { recursive: true });
+    await writeFile(rivalSpecMd, "# Spec: Concorrente\n");
+    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60000);
+    await utimes(rivalSpecMd, threeHoursAgo, threeHoursAgo);
+    runUsage(["package", "close", usageRoot, "--spec", rivalSpec, "--package", "1"]);
+    const rival = JSON.parse(await readFile(path.join(usageRoot, ".plan-build-qa/specs", rivalSpec, "usage.json"), "utf8")).packages["1"];
+    assert.equal(rival.startedAtSource, "spec-created");
+    assert.equal(rival.tokens.total, 1000, "spec concorrente so conta entradas fora de intervalos ja atribuidos");
+
+    const contractPathCheck = runUsage(["contract", "check", usageRoot, "--contract", path.join(usageSpecDir, "contracts/package-2.md")]);
+    assert.equal(contractPathCheck.status, 0, contractPathCheck.stderr || contractPathCheck.stdout);
+    await writeFile(path.join(usageSpecDir, "contracts/package-3.md"), usageContract(3));
+    const contractPathCheck3 = runUsage(["contract", "check", usageRoot, "--contract", path.join(usageSpecDir, "contracts/package-3.md")]);
+    assert.equal(contractPathCheck3.status, 0, contractPathCheck3.stderr || contractPathCheck3.stdout);
+    assert.ok((await readUsage()).packages["3"]?.startedAt, "contract check --contract deve gravar startedAt do package");
+  } finally {
+    await rm(usageRoot, { recursive: true, force: true });
+    await rm(usageProjectsDir, { recursive: true, force: true });
   }
 
   const closePackage = spawnSync(

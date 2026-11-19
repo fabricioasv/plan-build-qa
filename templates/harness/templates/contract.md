@@ -38,6 +38,10 @@ Use `Scope: local` ou `Scope: package` quando o sensor for especifico deste pack
 Se um sensor global ainda nao existir, registre como criar via `pbq sensor add --scope global`.
 Nao cadastre sensor local em `.plan-build-qa/sensors.json`; mantenha-o neste contrato e na evaluation.
 
+## Testes Planejados
+
+**OBRIGATORIO** listar os testes unitarios, de integracao e e2e que este package cria ou altera, conforme `Estrategia de Testes` da spec ou do bug. Para bug, inclua o teste de regressao que reproduz o erro. Se nenhum teste for criado, justifique.
+
 ## Riscos
 
 ## Rollback

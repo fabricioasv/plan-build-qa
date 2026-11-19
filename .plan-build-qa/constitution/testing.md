@@ -52,6 +52,12 @@ Regras (`pbq guard` resolve a spec ativa nesta ordem):
 2. Mais de 1 spec `em andamento` e `--path <arquivo>` informado: se o arquivo casar com `Arquivos Permitidos` de exatamente uma das specs ativas, usa o `Enforcement` dela.
 3. Qualquer outro caso (0 specs ativas, sem `--path`, ou mais de uma spec casando): `advisory` (seguro por default).
 
+## Avaliacao de Testes Automatizados
+
+- Toda spec e todo bug preenchem `Estrategia de Testes`, avaliando testes unitarios, de integracao e e2e nivel a nivel: `sim` com cenario e local, ou `nao` com justificativa objetiva.
+- Todo bug recomenda ao menos um teste de regressao que reproduza o erro e falhe antes da correcao. Dispensa exige justificativa explicita no `bug.md`.
+- Testes marcados como `sim` entram em `Testes Planejados` e `Criterios de Aceite` do contrato e sao executados por um sensor obrigatorio.
+
 ## Verificacao Independente
 
 O trabalho segue um pipeline de 5 etapas distintas:

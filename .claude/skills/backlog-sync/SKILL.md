@@ -1,36 +1,30 @@
 ---
 name: backlog-sync
-description: Archive stale planned specs and irrelevant bugs to an external tracker (Azure DevOps, Jira, or any tracker with an MCP server available). Does not create new work items and does not continuously mirror status of completed work.
+description: Archive user-selected planned specs and obsolete bugs to an external tracker through a working MCP connection.
 ---
 
 # Backlog Sync
 
-Use this skill when the user asks to archive old backlog to an external tracker, clean up specs that were never started, retire a bug that no longer matters, or run `/backlog-sync`. This is a one-way, outbound-only utility: local backlog leaves the repo and gets a corresponding record in an external tracker. It is optional harness hygiene, not a required stage of the 5-step package pipeline (`spec` -> `contract` -> `implement` -> `test` -> `roadmap`) nor of the developer-facing flow (`spec` -> `implement` -> `test` -> `retro`).
+Use this skill when the user asks to archive old backlog to an external tracker, clean up specs that were never started, retire a bug that no longer matters, or run `/backlog-sync`. This optional utility is one-way: selected local backlog is recorded in an external tracker and then marked archived locally. It is not a package pipeline stage.
 
-Canonical local sources: `.plan-build-qa/roadmap.md` (specs with `Status: planejado`) and `.plan-build-qa/bugs/` (bug records that no longer make sense to keep active).
+Canonical local sources: `.plan-build-qa/roadmap.md` (specs with `Status: planejado`) and `.plan-build-qa/bugs/` (bugs the user decides to retire). Active bugs remain local and active.
 
-> **Blocking rule**
-> **NEVER** create a new work item, planned feature, or backlog entry in the external tracker from this skill — that is out of scope; this skill only archives what already exists locally and is being retired.
-> **NEVER** delete a spec or bug folder from disk — mark it as archived/cancelled with an external reference instead, leaving the local investigation/decision history intact.
-> **NEVER** write to the external tracker without the user's explicit, item-by-item confirmation of which candidates to archive, and never before a real MCP tracker tool has confirmed success.
-
-## Not this skill
-
-- Creating new planned work in a tracker (Feature/PBI/Task-style backlog creation) is a different, project-specific capability — not part of pbq.
-- Continuously mirroring implementation status of completed work back to a tracker is a different, project-specific capability — not part of pbq. `backlog-sync` never touches specs that are `concluido`, `em andamento`, or `bloqueado`; it only ever moves a `planejado` spec (or an irrelevant bug) to `cancelado`.
-- Unlike `/retro` (which recommends changes to the harness itself — constitution, sensors, templates), `/backlog-sync` acts on product/process backlog (specs and bugs), never on harness rules.
+> **Blocking rules**
+> **NEVER** create a new active feature, task, or bug in the tracker from this skill. An archival record for an existing local item is permitted only after item-by-item user confirmation.
+> **NEVER** delete a spec or bug folder from disk; preserve its investigation and decision history.
+> **NEVER** write to the external tracker without explicit, item-by-item user confirmation of the candidates to archive.
+> **NEVER** mark a local item archived/cancelled until a real MCP tracker write returns its id/link.
+> **NEVER** sync an active bug or continuously mirror implementation status through this skill.
 
 ## Workflow
 
-1. Read `.plan-build-qa/roadmap.md` and list every spec row with `Status: planejado` as a candidate — these were never started.
-2. Read `.plan-build-qa/bugs/` and, based only on what the user points out (never decide unilaterally), list bug records the user considers no longer worth investigating or fixing.
-3. Present the candidate list to the user and get **explicit, item-by-item confirmation** of which ones should actually be archived to the external tracker. Do not batch-assume "all of them."
-4. Check whether any tracker MCP server (Azure DevOps, Jira, or any other) is available in the current session. **If none is configured, stop and explain what is missing** (e.g. point to `.mcp.json` or the project's MCP configuration) — never simulate or fabricate a "sent" result without a real MCP write tool actually succeeding.
-5. For each confirmed item, use the available MCP write tool to create the corresponding external item: title derived from the spec/bug name, description summarized from `spec.md`/`bug.md` (objective, context, and why it is being archived).
-6. **Only after the MCP tool confirms success** (an id/link is returned): update the local record —
-   - Spec: in `.plan-build-qa/roadmap.md`, set `Status` to `cancelado` and record the tracker link/id plus the date in `Evidencia`.
-   - Bug: update `bug.md`/`progress.md` with the same kind of reference, without erasing the existing `Investigacao` history.
-7. Never delete the local spec/bug folder in this flow. Physical deletion, if ever wanted, is a separate, explicit action outside this skill.
-8. Report back to the user what was archived (with the tracker ids/links) and what is still pending (unconfirmed items, or everything, if no tracker MCP was available).
-
-`backlog-sync` never assumes which tracker product is in use and never hardcodes an organization, project, or epic — it only uses whatever MCP tracker tool is already available in the session, exactly as the user configured it for that project.
+1. Before listing candidates, check whether this session exposes a tracker MCP with a work-item write tool. If it exposes a safe read tool, call it to confirm that the connection works. Do not perform a test write. A configuration file alone does not prove that the MCP works.
+2. If the tracker MCP is missing or not usable, stop. Report only that the MCP is unavailable in this session and direct the user to **`.plan-build-qa/OVERVIEW.md` → “Configurar o backlog-sync”**. Do not include setup commands, configuration snippets, or authentication instructions in the skill response. Do not use another route to write to the tracker.
+3. Identify the destination project in the connected tracker. If it is not known, ask the user to choose it; do not infer it from the repository name. Confirm access with the MCP before any write.
+4. Read `.plan-build-qa/roadmap.md` and list every `planejado` spec row as a candidate. Read `.plan-build-qa/bugs/` and list bug records only as candidates; ask the user which bugs are no longer worth investigating or fixing. Never infer that a bug is obsolete from its age or status. Exclude active bugs.
+5. Present candidates and obtain **explicit, item-by-item confirmation** of which specs and bugs to archive. Do not assume “all.” If the user already confirmed specific items in the current conversation, use that confirmation without asking again.
+6. For each confirmed item, check its local status/reference and, where the MCP supports it, look for an existing corresponding record in the confirmed destination project. Avoid duplicates. Use the MCP work-item write tool with the confirmed project to create an archival record or update the matching record. Derive the title from the local name and summarize `spec.md`/`bug.md` (objective, context, and why the user is archiving it). Do not create an active backlog item.
+7. **Only after the MCP confirms success with an id/link**, update the local record:
+   - Spec: in `.plan-build-qa/roadmap.md`, set `Status` to `cancelado` and record tracker link/id plus date in `Evidencia`.
+   - Bug: update `bug.md`/`progress.md` with the same reference and archive decision, preserving `Investigacao` history.
+8. Never delete a local spec or bug folder. Report every archived item with tracker id/link and list everything still pending, including unconfirmed items and write failures.

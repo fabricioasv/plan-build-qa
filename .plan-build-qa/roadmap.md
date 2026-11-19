@@ -16,8 +16,11 @@ Use estes valores:
 
 | Spec | Status | Package Atual | Ultima Atualizacao | Evidencia | Proxima Acao |
 | --- | --- | --- | --- | --- | --- |
-| spec-261112-d8f2-dashboard-flow | concluido | 1 | 2026-11-12 | Package 1 Score 1 em specs/spec-261112-d8f2-dashboard-flow/evaluations/package-1.md; npm-run-test, pbq-analyze e QA visual independente passaram | - |
+| spec-261118-5dd7-consumo-tokens-tempo | concluido | 5 | 2026-11-19 | Packages 1 a 5 Score 1; P5 revisao independente, suite e analyze passaram; Cursor manual explicito, origem e isolamento --agent | Configurar precos reais em DASHBOARD_TOKEN_PRICE_HISTORY |
+| spec-261118-1bb3-avaliacao-testes | em andamento | 1 | 2026-11-18 | Package 1 Score 1 no `package close`; `npm-run-test` e `pbq-analyze` passaram | Acceptance-check independente do package 1 |
+| spec-261112-d8f2-dashboard-flow | concluido | 3 | 2026-11-12 | Packages 1 a 3 Score 1; dashboard com fluxo, prompt especifico e diagnostico contextual conforme etapas/evidencias; sensores e QA independentes passaram | - |
 | spec-261112-c7e4-update-local-skills | concluido | 2 | 2026-11-12 | Packages 1 e 2 Score 1; primeiro agente autoritativo em init/update; npm-run-test e pbq-analyze passaram em verificacao independente | - |
+| spec-261002-a4c2-backlog-sync-mcp-diagnostico | concluido | 3 | 2026-10-02 | Packages 1 a 3 fechados com Score 1 em `specs/spec-261002-a4c2-backlog-sync-mcp-diagnostico/evaluations/`; `npm-run-test` e `pbq-analyze` passaram. A skill verifica MCP e aponta para OVERVIEW; configuracao por agente esta no guia. | - |
 | spec-261002-a91f-agent-skill-priority | concluido | 5 | 2026-10-02 | Packages 1 a 5 com Score 1 em `specs/spec-261002-a91f-agent-skill-priority/evaluations/`; `npm-run-test` e `pbq-analyze` passaram | - |
 | spec-260523-2b55-analyze | concluido | 3 | 2026-05-23 | Packages 1, 2 e 3 fechados com Score 1 (evaluations em `.plan-build-qa/specs/spec-260523-2b55-analyze/evaluations/`). `pbq analyze` cobre presenca/coerencia minima, estados permitidos, package atual divergente, sensores referenciados em sensors.json, resumo com contadores, flag `--strict` e deteccao de `sensors.json` invalido | - |
 | spec-002-plan-tasks | planejado | - | 2026-05-23 | Sugestao inspirada nas fases `specify`, `plan`, `tasks`, `implement` do Spec Kit | Adicionar artefatos `plan.md` e `tasks.md` e skills `/plan` e `/tasks` |
@@ -120,3 +123,5 @@ Use estes valores:
   arquivos deprecados `run-fast`/`run-medium`/`run-slow` em instalacoes antigas, violando o Criterio de
   Aceite 3 do contrato do Package 3; ver `evaluations/package-3.md` e `progress.md` da spec). A spec
   permanece `em andamento` ate o Package 3 ser corrigido e reaprovado em nova rodada de `acceptance-check`.
+- 2026-11-18: Adicionar `spec-261118-1bb3-avaliacao-testes` apos pedido do usuario para que toda spec e bug avaliem criacao de testes unitarios, integracao e e2e, principalmente bugs. Decisao: secao `Estrategia de Testes` nos templates e passo obrigatorio nas skills; sem validacao computacional para nao quebrar registros existentes.
+- 2026-11-18: Adicionar `spec-261118-5dd7-consumo-tokens-tempo` apos pedido do usuario para medir tokens e tempo por package/spec, exibir no dashboard e gravar o preco medio por token usado. Decisao: `usage.json` por spec, janela entre `contract check` e `package close`, coleta automatica pelos transcripts do Claude Code com override manual, preco gravado por package.

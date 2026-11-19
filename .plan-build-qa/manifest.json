@@ -32,10 +32,10 @@
       "sha256": "1cb6b02d6683cfbaee62bc1d1e4c3ccb84a0e37b777a5abd5b2b9f018a5faf6a"
     },
     ".plan-build-qa/harness/templates/spec.md": {
-      "sha256": "bacd304892a19d99a3a500bfad87b89b4c6148c6376742b70e7c63fd2f52b3c2"
+      "sha256": "d890da6114e494d1c1bbd0c0f536e8b237a4d202aa373bf493af2f825919219f"
     },
     ".plan-build-qa/harness/templates/contract.md": {
-      "sha256": "97f782b914d2b0353d4802e9584a7bf2ee3f6f92602c7a3235dd1cdf81ab6b64"
+      "sha256": "94b33285cd278a7e9ebd6f1d1dd74ef5e9029b46fc4d05a3ef8bc0eddc6e4499"
     },
     ".plan-build-qa/harness/templates/progress.md": {
       "sha256": "3beb7d951d5efe64b0d9df511e7a11625663c2b4ff047c5ba0a3e6992a76037e"
@@ -44,7 +44,7 @@
       "sha256": "8cefb5923bdaa78e1d76ff6e406f495e75af29bbb56907225638f67c456fd4f4"
     },
     ".plan-build-qa/roadmap.md": {
-      "sha256": "785f9f5d49639b78cd4d6c07c1d14b5feae0d1c64ea0a3981a6ba8c4f81da1bb"
+      "sha256": "488c21b92a08875ebf363120f42b271025b85fb0b4c4675420f33df3c5c66a36"
     },
     ".plan-build-qa/specs/README.md": {
       "sha256": "d0fea1ee4c38c716313262807b1ec6268a0ebd0df7952ad5963accf531169182"
@@ -53,10 +53,10 @@
       "sha256": "098a868f31b28beb4abeef60bd24e1df3743864548497975aad4ab9d92979d7a"
     },
     ".claude/skills/spec/SKILL.md": {
-      "sha256": "a1344dcb80f465a1a922749a8bfbc9888132da67d620174d9a9494d4e31223f6"
+      "sha256": "35ef34aa160cd5b09e61437d05d4299dd19efff01ae1b8eb64b5c6cb3ca8f506"
     },
     ".agents/skills/spec/SKILL.md": {
-      "sha256": "a1344dcb80f465a1a922749a8bfbc9888132da67d620174d9a9494d4e31223f6"
+      "sha256": "35ef34aa160cd5b09e61437d05d4299dd19efff01ae1b8eb64b5c6cb3ca8f506"
     },
     ".claude/skills/sensor/SKILL.md": {
       "sha256": "3e340b52a794a2c65f99f6b8af5ccd70bdb8b6b59bfc71abfee05970d4e90c83"
@@ -89,10 +89,16 @@
       "sha256": "7306d3e9b7697496649afe10211e011d3829985dae1c0cfe07cafcfef2c5d654"
     },
     ".claude/skills/backlog-sync/SKILL.md": {
-      "sha256": "34ea24668378151ca788f4329ea011ebfb697af929b6a1d75cf00114d697c29d"
+      "sha256": "782bce1c18ba53c3754b2acec4dc787e94a4bf2eb5e760e8fca6c5fc1ef58e35"
     },
     ".agents/skills/backlog-sync/SKILL.md": {
-      "sha256": "34ea24668378151ca788f4329ea011ebfb697af929b6a1d75cf00114d697c29d"
+      "sha256": "782bce1c18ba53c3754b2acec4dc787e94a4bf2eb5e760e8fca6c5fc1ef58e35"
+    },
+    ".agents/skills/bug/SKILL.md": {
+      "sha256": "14143babee5f568d497c2cbaec76d75881930be275587593be0b096e6de6b2d1"
+    },
+    ".claude/skills/bug/SKILL.md": {
+      "sha256": "14143babee5f568d497c2cbaec76d75881930be275587593be0b096e6de6b2d1"
     }
   }
 }
