@@ -19,7 +19,7 @@ const HARNESS_DIR = ".plan-build-qa";
 const DASHBOARD_TOKEN_PRICE_HISTORY = [
   { effectiveFrom: "2026-01-01", usdPerToken: null }
 ];
-const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request"];
+const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request", "intent"];
 const PBQ_TEMPLATE_VERSION = 2;
 const ALLOWED_SPEC_STATUS = new Set(["planejado", "em andamento", "bloqueado", "concluido", "cancelado"]);
 const ALLOWED_AGENTS = new Set(["claude", "codex", "cursor"]);
@@ -1161,6 +1161,7 @@ Exemplos:
   pbq update . --agents 'claude,codex,cursor' --mcp azure-devops
     Azure Boards: use /backlog-sync com --date YYMMDD, --all ou --id <id1> <id2> (no Codex, $backlog-sync).
     Para publicar: /backlog-sync --apply --id <id1> <id2>.
+    Para importar uma Feature ou Bug: /intent <work-item-id> (no Codex, $intent).
   No agente: /pull-request <branch-destino> para abrir um PR no Azure Repos.
   pbq sensor list .
   pbq analyze .
@@ -2739,19 +2740,23 @@ async function collectDashboardState(root) {
   }
 
   const bugs = await buildDashboardBugs(root);
+  const azureConfigured = existsSync(path.join(harnessRoot, "azure-devops.json"));
   let syncState = "sem configuracao";
-  let syncStatus = {};
-  if (existsSync(path.join(harnessRoot, "azure-devops.json"))) {
+  let azureLinks;
+  if (azureConfigured) {
     try {
-      const { dashboardAzureStatus } = await import("./azure-links.mjs");
-      syncStatus = await dashboardAzureStatus(root);
+      const { dashboardAzureLinks } = await import("./azure-links.mjs");
+      azureLinks = await dashboardAzureLinks(root);
       syncState = "pendente";
     } catch {
       syncState = "indisponivel";
     }
   }
+  const syncStatus = azureLinks?.status ?? {};
   for (const spec of dashboardSpecs) {
     spec.syncStatus = syncStatus[spec.name] ?? syncState;
+    const importedType = azureLinks?.imports[spec.name];
+    if (importedType) spec.azureImport = { id: azureLinks.items[spec.name], type: importedType };
     for (const pkg of spec.packages) {
       pkg.syncStatus = syncStatus[spec.name + "/package-" + pkg.number] ?? syncState;
     }
@@ -2776,6 +2781,7 @@ async function collectDashboardState(root) {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     root,
+    azureConfigured,
     sensors,
     summary: summarizeDashboardSpecs(dashboardSpecs),
     specs: dashboardSpecs,
@@ -3108,6 +3114,7 @@ function sanitizeDashboardForJson(dashboard) {
     schemaVersion: dashboard.schemaVersion,
     generatedAt: dashboard.generatedAt,
     root: dashboard.root,
+    azureConfigured: dashboard.azureConfigured,
     sensors: dashboard.sensors,
     summary: dashboard.summary,
     specs: dashboard.specs,
@@ -3915,6 +3922,9 @@ function buildSpecReviewPrompt(root, spec) {
 
 function renderDashboardHtml(dashboard) {
   const escape = escapeHtml;
+  const importHint = dashboard.azureConfigured
+    ? "<p>Importe uma Feature ou um Bug no agente com <code>/intent &lt;work-item-id&gt;</code> (<code>$intent</code> no Codex). O comando cria a spec e seus packages e sincroniza com o item original.</p>"
+    : "";
   const syncBadge = (status) => {
     const style = status === "sincronizado" ? "verified" : status === "pendente" ? "pending" : "neutral";
     return `<span class="badge ${style}" data-sync-status="${escape(status)}">Azure: ${escape(status)}</span>`;
@@ -3942,6 +3952,12 @@ function renderDashboardHtml(dashboard) {
     }).join("");
     return `<div class="flow-context"><div><span class="eyebrow">FLUXO DE EXECUCAO</span><h3>${escape(spec.name)}</h3><p>${pkg ? `Package ${pkg.number}` : "Sem package selecionado"} &middot; status da spec: ${escape(spec.status)}</p></div><span class="badge neutral">${nodes.filter(completed).length}/5 etapas com conclusao registrada</span></div>
       <ol class="pipeline" aria-label="Etapas PBQ">${nodes.map((node) => `<li class="flow-node ${node.state}" data-stage="${node.index + 1}" data-flow-state="${node.state}"><div class="step-top"><span class="step-number">0${node.index + 1}</span><span class="step-symbol" aria-hidden="true">${flowIcon(node.state)}</span></div><h4>${escape(node.title)}</h4><p class="step-description">${escape(node.description)}</p><span class="badge ${node.state}">${escape(node.label)}</span><p class="evidence-note">${escape(node.note)}</p><div class="evidence-source"><span>Fonte</span><code>${node.source ? escape(node.source === "roadmap.md" ? ".plan-build-qa/roadmap.md" : prefix + node.source) : "Nenhum registro"}</code></div></li>`).join("")}</ol>
+      ${dashboard.azureConfigured ? `<div class="flow-evidence"><div class="evidence-explainer"><h4>Azure Boards</h4>
+        ${importHint}
+        ${spec.azureImport ? `<p>Origem da spec: ${escape(spec.azureImport.type)} #${spec.azureImport.id}</p>` : ""}
+        </div><div class="evidence-explainer"><h4>Sincronizar esta spec</h4>
+        <p>${syncBadge(spec.syncStatus)} ${pkg ? `&middot; Package ${pkg.number} ${syncBadge(pkg.syncStatus)}` : ""}</p>
+        <p><code>/backlog-sync --apply --id ${escape(spec.name)}</code> (<code>$backlog-sync</code> no Codex)</p></div></div>` : ""}
       <div class="flow-evidence"><div class="evidence-explainer"><h4>Como ler este fluxo</h4><p><strong>Declarado</strong> vem do quadro de etapas do progress. <strong>Confirmado</strong> vem da evaluation e dos sensores obrigatorios registrados.</p><p><strong>Pendente</strong> e um estado explicito. <strong>Sem registro</strong> significa que os arquivos nao permitem afirmar se a etapa foi executada.</p><p>O quadro do progress vale para o package atual identificado. Packages anteriores exibem apenas suas proprias evidencias. O painel nao registra chamadas da LLM.</p></div><div class="sensor-panel"><div class="section-heading"><h4>Sensores do package</h4><span class="count-label">${sensors.length} registrados</span></div>${sensors.length ? `<div class="table-scroll"><table class="sensor-table"><thead><tr><th>Sensor</th><th>Obrigatoriedade</th><th>Resultado</th></tr></thead><tbody>${sensorRows}</tbody></table></div>` : `<p class="empty">${pkg ? "Nenhum sensor registrado neste package." : "Selecione um package com contrato ou evaluation para ver os sensores."}</p>`}</div></div>`;
   };
   const flowTemplates = dashboard.specs.map((spec, index) => [null, ...spec.packages].map((pkg) => `<template id="flow-${index}-${pkg?.number || 0}">${renderFlow(spec, pkg)}</template>`).join("")).join("");
@@ -4005,7 +4021,7 @@ main { width: 100%; max-width:1680px;margin:auto;padding:30px 32px 42px;}h1,h2,h
 <main id="overview"><div class="page-heading"><div><span class="eyebrow">ACOMPANHAMENTO DO HARNESS</span><h1>PBQ Dashboard</h1><p>Do planejamento ao aceite. Veja o que tem registro e o que ainda precisa de evidencia.</p></div><span class="readonly">Somente leitura</span></div>
 <section class="metrics" aria-label="Totais Gerais do projeto"><article class="metric"><span class="metric-icon" aria-hidden="true">&#9638;</span><p>Specs no projeto</p><strong>${dashboard.specs.length}</strong><small>${dashboard.summary.totals.materializedSpecs} materializadas &middot; ${dashboard.summary.totals.plannedOnlySpecs} apenas no roadmap</small></article><article class="metric"><span class="metric-icon" aria-hidden="true">&#9655;</span><p>Em andamento</p><strong>${dashboard.summary.specsByStatus["em andamento"] || 0}</strong><small>Specs com trabalho em curso no roadmap</small></article><article class="metric"><span class="metric-icon positive" aria-hidden="true">&#10003;</span><p>Packages com Score 1</p><strong class="positive">${dashboard.specs.reduce((sum, spec) => sum + spec.packages.filter((pkg) => pkg.score === 1).length, 0)}<span style="font-size:15px;color:#9ba6b5;font-weight:400"> / ${dashboard.summary.totals.packages}</span></strong><small>Resultado informado nas evaluations</small></article><article class="metric"><span class="metric-icon attention" aria-hidden="true">!</span><p>Specs com alertas</p><strong class="attention">${dashboard.summary.integrity.warning + dashboard.summary.integrity.critical}</strong><small>${dashboard.summary.integrity.critical} critical &middot; ${dashboard.summary.integrity.warning} warning</small></article></section>
 <section class="overview-grid" aria-label="Resumo global do projeto"><article class="panel"><div class="panel-header"><div><h2>Registro das etapas</h2><p>Conclusoes registradas por etapa &middot; quadro do package atual de cada spec</p></div><span class="section-tag">GLOBAL</span></div><div class="chart-content"><div class="chart-legend"><span><i class="bar-done"></i>Com conclusao</span><span><i class="bar-running"></i>Em andamento</span><span><i class="bar-failed"></i>Falha / divergencia</span><span><i class="bar-remaining"></i>Outros estados</span></div>${bars}<p class="chart-note">Declaracoes do progress e resultados de evaluations. Ausencia de registro nao comprova que a etapa nao ocorreu.</p></div></article><article class="panel"><div class="panel-header"><div><h2>Distribuicao das specs</h2><p>Status registrados no roadmap</p></div><span class="section-tag">GLOBAL</span></div><div class="allocation"><div class="donut" style="background:conic-gradient(${donut})" role="img" aria-label="Distribuicao por status; valores na lista ao lado"><div class="donut-center"><strong>${dashboard.specs.length}</strong><span>specs no projeto</span></div></div><ul class="allocation-list">${statusParts.map((part) => `<li><i style="background:${part.color}"></i><span>${statusLabels[part.status]}</span><strong>${part.count}<small>${dashboard.specs.length ? Math.round(part.count / dashboard.specs.length * 100) : 0}%</small></strong></li>`).join("")}</ul></div></article></section>
-<section class="panel flow-section" id="pbq-flow"><header class="panel-header"><div><h2>O fluxo do PBQ</h2><p>Especificar &rarr; validar o contrato &rarr; implementar &rarr; testar &rarr; registrar o resultado</p></div><span class="section-tag">5 ETAPAS</span></header><div class="flow-selectors"><label class="filter-control"><span>Spec em acompanhamento</span><select id="flow-spec" ${dashboard.specs.length ? "" : "disabled"}>${dashboard.specs.map((spec, index) => `<option value="${index}" ${index === initialSpec ? "selected" : ""}>${escape(spec.name)} &middot; ${escape(spec.status)}</option>`).join("")}</select></label><label class="filter-control"><span>Package</span><select id="flow-package" ${dashboard.specs.length ? "" : "disabled"}><option value="0">Quadro da spec</option>${dashboard.specs[initialSpec]?.packages.map((pkg) => `<option value="${pkg.number}" ${pkg.number === initialPackage?.number ? "selected" : ""}>Package ${pkg.number}</option>`).join("") || ""}</select></label></div><div class="flow-main" id="flow-content" aria-live="polite">${dashboard.specs[initialSpec] ? renderFlow(dashboard.specs[initialSpec], initialPackage) : `<div class="empty">Nenhuma spec registrada. Adicione uma spec ao roadmap para acompanhar o fluxo.</div>`}</div><div class="flow-legend" aria-label="Legenda das etapas">${stageLegend}</div></section>
+<section class="panel flow-section" id="pbq-flow"><header class="panel-header"><div><h2>O fluxo do PBQ</h2><p>Especificar &rarr; validar o contrato &rarr; implementar &rarr; testar &rarr; registrar o resultado</p></div><span class="section-tag">5 ETAPAS</span></header><div class="flow-selectors"><label class="filter-control"><span>Spec em acompanhamento</span><select id="flow-spec" ${dashboard.specs.length ? "" : "disabled"}>${dashboard.specs.map((spec, index) => `<option value="${index}" ${index === initialSpec ? "selected" : ""}>${escape(spec.name)} &middot; ${escape(spec.status)}</option>`).join("")}</select></label><label class="filter-control"><span>Package</span><select id="flow-package" ${dashboard.specs.length ? "" : "disabled"}><option value="0">Quadro da spec</option>${dashboard.specs[initialSpec]?.packages.map((pkg) => `<option value="${pkg.number}" ${pkg.number === initialPackage?.number ? "selected" : ""}>Package ${pkg.number}</option>`).join("") || ""}</select></label></div><div class="flow-main" id="flow-content" aria-live="polite">${dashboard.specs[initialSpec] ? renderFlow(dashboard.specs[initialSpec], initialPackage) : `<div class="empty">Nenhuma spec registrada. Adicione uma spec ao roadmap para acompanhar o fluxo. ${importHint}</div>`}</div><div class="flow-legend" aria-label="Legenda das etapas">${stageLegend}</div></section>
 <section class="panel execution" id="bug-usage"><header class="panel-header"><div><h2>Consumo por bug</h2><p>Investigacao e correcoes vinculadas. Consumo de correcoes ja esta incluido nas specs.</p></div></header><div class="table-scroll"><table class="spec-table"><thead><tr><th scope="col">Bug</th><th scope="col">Consumo</th><th scope="col">Correcoes vinculadas</th></tr></thead><tbody>${bugRows || '<tr><td colspan="3">Nenhum bug registrado.</td></tr>'}</tbody></table></div></section>
 <section class="panel execution" id="gantt-execution"><header class="panel-header"><div><h2>Specs e packages</h2><p>Abra uma spec para acompanhar o fluxo ou expanda seus packages.</p></div><span class="section-tag">${dashboard.specs.length} SPECS</span></header><div class="dashboard-filters" aria-label="Filtros das specs"><label class="filter-control"><span>Buscar spec</span><input id="filter-spec-text" type="search" placeholder="Nome da spec..."></label><label class="filter-control"><span>Status</span><select id="filter-spec-status"><option value="">Todos os status</option>${Object.keys(statusColors).map((status) => `<option value="${escape(status)}">${escape(status)}</option>`).join("")}</select></label><label class="filter-control"><span>Integridade</span><select id="filter-spec-integrity"><option value="">Todas</option><option value="healthy">healthy</option><option value="warning">warning</option><option value="critical">critical</option></select></label><label class="filter-control"><span>Ordenar</span><select id="filter-spec-sort"><option value="updated-desc">Mais atual &rarr; mais antiga</option><option value="updated-asc">Mais antiga &rarr; mais atual</option><option value="name-asc">Nome A &rarr; Z</option><option value="name-desc">Nome Z &rarr; A</option></select></label></div><div class="table-scroll"><table class="spec-table" id="gantt-grid"><thead><tr><th scope="col">Spec</th><th scope="col">Integridade</th><th scope="col">Status</th><th scope="col">Packages</th><th scope="col">Evaluations</th><th scope="col">Etapas PBQ</th><th scope="col">Consumo</th><th scope="col">Acompanhar</th></tr></thead><tbody id="spec-rows">${tableRows}</tbody></table></div><p class="empty" id="filter-empty" ${dashboard.specs.length ? "hidden" : ""}>Nenhuma spec encontrada para os filtros selecionados.</p><div class="table-footer"><span id="filter-count">${dashboard.specs.length} de ${dashboard.specs.length} specs</span><span id="usage-total">Consumo das specs: ${escape(formatUsageTokens(usageSummary.tokens))} tokens &middot; ${escape(formatUsageDuration(usageSummary.activeMs))} ativo &middot; ${escape(typeof usageSummary.costUsd === "number" ? formatUsageCost(usageSummary.costUsd) + (usageSummary.costEstimated ? " (estimado)" : "") : "custo -")} &middot; preco atual ${escape(usageSummary.currentPricePerMillionUsd === null || usageSummary.currentPricePerMillionUsd === undefined ? "nao configurado" : "US$ " + usageSummary.currentPricePerMillionUsd + "/1M")}</span><span>Indicadores do topo representam o projeto inteiro.</span></div></section>
 <section class="panel" id="integrity-matrix"><header class="panel-header"><div><h2>Integridade do harness</h2><p>Alertas nos artefatos, contratos e sensores</p></div><span class="section-tag">${dashboard.summary.integrity.healthy} HEALTHY</span></header>${warningRows || `<p class="empty">Nenhum alerta de integridade neste snapshot.</p>`}</section><footer class="footer"><span>PBQ &middot; Plan &rarr; Build &rarr; QA &middot; Estado derivado dos artefatos do projeto.</span><span>Gerado localmente &middot; Sem LLM na geracao &middot; Funciona offline</span></footer></main>

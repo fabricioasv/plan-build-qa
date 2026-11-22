@@ -47,6 +47,7 @@ try {
   assert.ok(!installed(".plan-build-qa"));
   run("init", "claude");
   assert.ok(files.every((file) => !installed(file)));
+  assert.ok(installed(".claude/skills/intent/SKILL.md"));
   const ruleFiles = ["AGENTS.md", "CLAUDE.md"];
   for (const name of ruleFiles) {
     assert.match(await read(name), /azure-links pending/);
@@ -108,6 +109,12 @@ try {
   assert.deepEqual(codex[server].env_vars, ["ADO_MCP_AUTH_TOKEN"]);
   assert.equal(cursor[server].env.ADO_MCP_AUTH_TOKEN, "${env:ADO_MCP_AUTH_TOKEN}");
   const skill = await read(".claude/skills/backlog-sync/SKILL.md");
+  const intent = await read(".claude/skills/intent/SKILL.md");
+  assert.match(intent, /exactly `Feature` or `Bug`/);
+  assert.match(intent, /--apply --id <spec-id>/);
+  for (const adapter of [".agents/skills/intent/SKILL.md", ".cursor/commands/intent.md"]) {
+    assert.match(await read(adapter), /\.claude\/skills\/intent\/SKILL\.md/);
+  }
   for (const term of ["roadmap.md", "bug.md", "sourceId", "zero writes", "--apply", "Never retry a create blindly"]) {
     assert.ok(skill.includes(term), term);
   }
@@ -178,7 +185,9 @@ try {
   assert.ok(installed(".plan-build-qa/specs/" + spec + "/spec.md"));
   assert.ok(installed(".plan-build-qa/bugs/" + bug + "/bug.md"));
   assert.deepEqual(migrated.items, { [bug]: 321 });
-  await write(settings, JSON.stringify({ ...JSON.parse(await read(settings)), project: config.project }));
+  await write(settings, JSON.stringify({
+    ...JSON.parse(await read(settings)), project: config.project, packageType: config.packageType
+  }));
   assert.deepEqual(JSON.parse(links(["list"])).items, { [spec]: 101, [spec + "/package-1"]: 103, [bug]: 102 });
   links(["record", "spec-001-feature/package-1", "103", scope]);
   links(["record", spec + "/package-1", "103", scope]);
@@ -260,6 +269,57 @@ try {
     { patch: original, conflicts: [] });
   assert.equal(list().status[planned], "pendente");
   assert.equal(list().items[planned], undefined);
+  const imported = "spec-261122-abcd-imported-bug";
+  const importedChild = imported + "/package-1";
+  const observed = { title: "Original bug", description: "", acceptanceCriteria: "" };
+  const baseline = { local: observed, remote: observed };
+  const adopt = (key, id, type, success = true, payload = baseline, destination = scope) =>
+    links(["adopt", key, id, destination, type], success, payload);
+  const beforeAdoption = await read(mapFile);
+  adopt(imported, "801", "Task", false);
+  adopt(imported, "801", "User Story", false);
+  adopt(imported, "801", "Epic", false);
+  adopt(imported, "801", "Bug", false, baseline, "wrong-scope");
+  adopt(imported, "801", "Bug", false, { ...baseline, remote: original });
+  adopt(importedChild, "802", config.packageType, false);
+  adopt(imported, "101", "Bug", false);
+  assert.equal(await read(mapFile), beforeAdoption);
+  adopt(imported, "801", "Bug");
+  adopt(importedChild, "802", config.packageType);
+  const importedDirectory = ".plan-build-qa/specs/" + imported;
+  await mkdir(path.join(root, importedDirectory), { recursive: true });
+  await write(importedDirectory + "/spec.md", "# Spec: Original bug\n");
+  const importedFeature = "spec-261122-abcd-imported-feature";
+  adopt(importedFeature, "803", "Feature");
+  assert.equal(list().status[imported], "pendente");
+  assert.deepEqual(list().imports, {
+    [imported]: "Bug", [importedChild]: config.packageType, [importedFeature]: "Feature"
+  });
+  const adoptedRevision = links(["revision", imported]).trim();
+  const desired = { ...observed, description: "<h3>Objetivo</h3><p>Corrigir regressao.</p>" };
+  const importedMerge = (remote) => JSON.parse(links(["merge", imported, adoptedRevision], true, { local: desired, remote }));
+  assert.deepEqual(importedMerge(observed), { patch: { description: desired.description }, conflicts: [] });
+  assert.deepEqual(importedMerge({ ...observed, description: "<p>Concurrent remote change</p>" }),
+    { patch: {}, conflicts: ["description"] });
+  links(["record", imported, "801", scope, adoptedRevision], true, { local: desired, remote: desired });
+  const afterSync = await read(mapFile);
+  adopt(imported, "801", "Bug");
+  adopt(imported, "801", "Feature", false);
+  assert.equal(await read(mapFile), afterSync);
+  assert.equal(list().items[imported], 801);
+  assert.equal(list().status[imported], "sincronizado");
+  const importedSnapshot = spawnSync(process.execPath, [
+    cli, "dashboard", root, "--output", path.join(root, "import-dashboard")
+  ], { encoding: "utf8" });
+  assert.equal(importedSnapshot.status, 0, importedSnapshot.stderr);
+  const importedDashboard = JSON.parse(await read("import-dashboard/status.json"));
+  const importedSpec = importedDashboard.specs.find((item) => item.name === imported);
+  assert.deepEqual(importedSpec.azureImport, { id: 801, type: "Bug" });
+  assert.equal(importedSpec.syncStatus, "sincronizado");
+  const importedHtml = await read("import-dashboard/index.html");
+  assert.ok(importedHtml.includes("/intent &lt;work-item-id&gt;"));
+  assert.ok(importedHtml.includes("Origem da spec: Bug #801"));
+  assert.ok(importedHtml.includes("/backlog-sync --apply --id " + imported));
   for (const [agent, file] of [["claude", files[0]], ["codex", files[1]], ["cursor", files[2]]]) {
     const isolated = path.join(root, "only-" + agent);
     await mkdir(path.join(isolated, ".plan-build-qa"), { recursive: true });

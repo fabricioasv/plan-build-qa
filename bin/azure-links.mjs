@@ -41,6 +41,10 @@ async function readMap(file, initialize = false) {
         if (!itemKey.test(key) || !Number.isSafeInteger(id) || id <= 0 || ids.has(id)) throw Error();
         ids.add(id);
       }
+      if (target.imports !== undefined && (!target.imports || typeof target.imports !== "object" ||
+        Array.isArray(target.imports) || Object.entries(target.imports).some(([key, type]) =>
+          !Object.hasOwn(target.items, key) || !key.startsWith("spec-") ||
+          (key.includes("/") ? typeof type !== "string" || !type.trim() : !["Feature", "Bug"].includes(type))))) throw Error();
       if (target.sync !== undefined) {
         if (!target.sync || typeof target.sync !== "object" || Array.isArray(target.sync)) throw Error();
         for (const [key, entry] of Object.entries(target.sync)) {
@@ -138,36 +142,38 @@ function mergeFields({ local, remote }, baseline) {
 
 async function describeLinks(root, map, target, destination, scope, identityOnly = false) {
   const items = target?.items ?? {};
-  if (identityOnly) return { scope, ...destination, aliases: map.aliases ?? {}, items };
+  const imports = target?.imports ?? {};
+  if (identityOnly) return { scope, ...destination, aliases: map.aliases ?? {}, items, imports };
   const status = {};
   for (const name of new Set([...Object.keys(items), ...Object.keys(target?.sync ?? {})])) {
     const state = target?.sync?.[name];
     status[name] = state?.status === "sincronizado" && state.revision === await sourceRevision(root, name)
       ? "sincronizado" : "pendente";
   }
-  return { scope, ...destination, aliases: map.aliases ?? {}, items, status };
+  return { scope, ...destination, aliases: map.aliases ?? {}, items, imports, status };
 }
 
-export async function dashboardAzureStatus(root) {
+export async function dashboardAzureLinks(root) {
   const settings = await readAzureSettings(root);
   const { organization, project, sourceId } = settings;
   const destination = { organization, project, sourceId };
   const scope = scopeOf(destination);
   const map = await readMap(path.join(root, linksPath));
   const target = map.targets.find((entry) => scopeOf(entry) === scope);
-  return (await describeLinks(root, map, target, destination, scope)).status;
+  return describeLinks(root, map, target, destination, scope);
 }
 
 export async function runAzureLinks(root, args) {
-  const [action, key, idText, expectedScope, revision] = args;
-  const lengths = { list: [1, 2], tags: [2], pending: [2], revision: [2], merge: [3], record: [4, 5] };
+  const [action, key, idText, expectedScope, detail] = args;
+  const revision = action === "record" ? detail : undefined;
+  const lengths = { list: [1, 2], tags: [2], pending: [2], revision: [2], merge: [3], record: [4, 5], adopt: [5] };
   if (!Object.hasOwn(lengths, action) || !lengths[action].includes(args.length) ||
     (action === "list" && key !== undefined && key !== "--identity-only")) {
-    throw new Error("Uso: pbq azure-links list [--identity-only] | tags <chave> | pending <chave> | revision <chave> | merge <chave> <revisao> | record <chave> <id> <scope> [revisao]");
+    throw new Error("Uso: pbq azure-links list [--identity-only] | tags <chave> | pending <chave> | revision <chave> | merge <chave> <revisao> | record <chave> <id> <scope> [revisao] | adopt <chave> <id> <scope> <tipo>");
   }
   if (action !== "list" && !itemKey.test(key)) throw new Error("Chave PBQ invalida.");
   const file = path.join(root, linksPath);
-  const { organization, project, sourceId } = await readAzureSettings(root);
+  const { organization, project, sourceId, packageType } = await readAzureSettings(root);
   const destination = { organization, project, sourceId };
   const scope = scopeOf(destination);
   const currentTarget = (map) => map.targets.find((target) => scopeOf(target) === scope);
@@ -206,12 +212,21 @@ export async function runAzureLinks(root, args) {
   }
 
   const id = Number(idText);
-  if (action === "record") {
+  if (action === "record" || action === "adopt") {
     if (!/^[1-9]\d*$/.test(idText) || !Number.isSafeInteger(id)) throw new Error("ID Azure invalido.");
     if (expectedScope !== scope) throw new Error("Destino alterado. Revalide o work item no projeto configurado.");
     if (revision !== undefined && !isDigest(revision)) throw new Error("Revisao local invalida.");
   }
-  const fields = revision ? await readFields() : null;
+  if (action === "adopt" && (!key.startsWith("spec-") ||
+    (key.includes("/") ? detail !== packageType : !["Feature", "Bug"].includes(detail)))) {
+    throw new Error("A importacao aceita Feature ou Bug na raiz e o tipo de package configurado nos filhos.");
+  }
+  const fields = revision || action === "adopt" ? await readFields() : null;
+  if (action === "adopt" && (!fields.remote.title || typeof fields.remote.description !== "string" ||
+    Object.keys(fields.local).length !== Object.keys(fields.remote).length ||
+    Object.entries(fields.local).some(([field, value]) => fields.remote[field] !== value))) {
+    throw new Error("Informe os mesmos valores observados em local e remote para estabelecer a baseline da importacao.");
+  }
   let pendingReason;
   await changeMap(file, false, async (map) => {
     const localKey = resolveKey(map, key);
@@ -234,6 +249,22 @@ export async function runAzureLinks(root, args) {
     const linked = target.items[localKey];
     if (linked !== id && (linked || Object.values(target.items).includes(id))) {
       throw new Error(`Vinculo conflitante para ${key} ou work item ${id} em ${linksPath}.`);
+    }
+    if (action === "adopt") {
+      const parent = localKey.split("/")[0];
+      if (parent !== localKey && !target.imports?.[parent]) {
+        throw new Error("Adote a Feature ou Bug antes dos packages.");
+      }
+      if (linked) {
+        if (target.imports?.[localKey] === detail) return false;
+        throw new Error(`Vinculo existente para ${key}; preserve a vinculacao original.`);
+      }
+      target.items[localKey] = id;
+      target.imports ??= {};
+      target.imports[localKey] = detail;
+      target.sync ??= {};
+      target.sync[localKey] = { status: "pendente", fields: mergeFields(fields).verified };
+      return true;
     }
     target.items[localKey] = id;
     if (!fields) return linked !== id; // Legacy identity-only call cannot clear pending changes.
@@ -262,7 +293,7 @@ export async function retainAzureIdentity(root, oldName, newName) {
       throw new Error(`Alias conflitante para ${oldName} em ${linksPath}.`);
     }
     for (const target of map.targets) {
-      for (const records of [target.items, target.sync ?? {}]) {
+      for (const records of [target.items, target.sync ?? {}, target.imports ?? {}]) {
         for (const [key, value] of Object.entries(records)) {
           if (key !== oldName && !key.startsWith(oldName + "/")) continue;
           const next = newName + key.slice(oldName.length);

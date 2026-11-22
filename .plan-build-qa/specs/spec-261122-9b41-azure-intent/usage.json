@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "spec": "spec-261122-9b41-azure-intent",
+  "unit": "USD por 1M tokens",
+  "packages": {
+    "1": {
+      "startedAt": "2026-11-22T20:10:18.564Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "auto"
+      ],
+      "endedAt": "2026-11-22T20:15:31.876Z",
+      "wallMs": 313312,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 2,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-11-22T20:10:18.564Z",
+          "endedAt": "2026-11-22T20:13:45.079Z",
+          "claimedIntervals": [
+            [
+              1795378218564,
+              1795378425079
+            ]
+          ],
+          "wallMs": 206515,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 0,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-11-22T20:13:45.079Z",
+          "endedAt": "2026-11-22T20:15:31.876Z",
+          "claimedIntervals": [
+            [
+              1795378425079,
+              1795378531876
+            ]
+          ],
+          "wallMs": 106797,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ],
+      "estimate": {
+        "basis": "Estimativa a partir da janela registrada entre contract-check e acceptance-check, descontando esperas dos sensores e incluindo revisao e correcao da fixture. Tokens sem medicao atribuivel.",
+        "activeMs": 240000
+      }
+    }
+  },
+  "totals": {
+    "packages": 1,
+    "packagesWithoutTokens": 1,
+    "packagesWithoutPrice": 0,
+    "tokens": null,
+    "activeMs": null,
+    "wallMs": 313312,
+    "spanMs": 313312,
+    "costUsd": null
+  },
+  "final": true,
+  "updatedAt": "2026-11-22T20:15:31.876Z"
+}

@@ -16,6 +16,7 @@ Use estes valores:
 
 | Spec | Status | Package Atual | Ultima Atualizacao | Evidencia | Proxima Acao |
 | --- | --- | --- | --- | --- | --- |
+| spec-261122-9b41-azure-intent | concluido | 1 | 2026-11-22 | Package 1 Score 1 em `specs/spec-261122-9b41-azure-intent/evaluations/package-1.md` | - |
 | spec-261121-1d26-azure-roadmap | concluido | 3 | 2026-11-21 | Packages 1 a 3 Score 1 em `specs/spec-261121-1d26-azure-roadmap/evaluations/`. Pendencia, merge, conflito e revisao concorrente validados pela CLI. | - |
 | spec-261118-5dd7-consumo-tokens-tempo | concluido | 5 | 2026-11-19 | Packages 1 a 5 Score 1; P5 revisao independente, suite e analyze passaram; Cursor manual explicito, origem e isolamento --agent | Configurar precos reais em DASHBOARD_TOKEN_PRICE_HISTORY |
 | spec-261118-1bb3-avaliacao-testes | em andamento | 1 | 2026-11-18 | Package 1 Score 1 no `package close`; `npm-run-test` e `pbq-analyze` passaram | Acceptance-check independente do package 1 |

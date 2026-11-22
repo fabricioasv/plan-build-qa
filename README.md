@@ -91,6 +91,8 @@ $env:ADO_MCP_AUTH_TOKEN = $credencial.GetNetworkCredential().Password
 
 Para entrar pelo navegador, acrescente `--ado-auth interactive` ao init ou update. Reabra o agente no projeto, confie no repositorio e habilite o servidor `pbq-azure-devops` se o cliente solicitar. O servidor oficial e obtido via npx na primeira inicializacao. [Autenticacao do servidor Azure DevOps](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md#authentication)
 
+Use `/intent <work-item-id>` (no Codex, `$intent <work-item-id>`) para importar uma Feature ou um Bug do projeto Azure Boards configurado. A skill cria uma spec local com contratos de package e executa `/backlog-sync --apply --id <spec-id>` para atualizar o item original. Filhos diretos do tipo de package configurado podem virar packages vinculados. Repita o mesmo comando para retomar uma sincronizacao pendente. Instale a skill com `pbq update . --agents <agentes>`.
+
 Use `/backlog-sync` (no Codex, `$backlog-sync`) com exatamente um escopo. `--date YYMMDD` inclui IDs a partir do dia informado e `--all` inclui todo o backlog elegivel, inclusive IDs legados. Packages seguem a data da spec. Para selecionar itens exatos, use `/backlog-sync --apply --id <id1> <id2>`.
 
 | Acao | Invocacao |
