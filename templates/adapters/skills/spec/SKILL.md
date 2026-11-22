@@ -5,12 +5,18 @@ description: Create, update, inspect, or continue a Plan Build QA spec and packa
 
 # Spec
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to create, update, inspect, continue, split, or finalize a Plan Build QA spec.
+
+With Azure Boards configured, after creating or editing a spec, its progress or roadmap row, run `pbq azure-links pending <spec-id>` before reporting the edit complete. For an edited contract also mark `<spec-id>/package-N`. This records sync status separately from the spec's lifecycle. Keep the work item ID for the next merge.
 
 Canonical harness files live under `.plan-build-qa/`.
 
 > **Blocking rule**
 > **STOP** before implementation if the spec has no objective acceptance criteria, package boundary, rollback note, or required sensors.
+
+Before creating or editing the spec record, determine its date and name and ensure the working branch is `MAX/feature/YYMMDD-<slug>`. Use the date and slug from the item ID, excluding its short hexadecimal ID. Follow **Branches de specs e bugs** in `.plan-build-qa/OVERVIEW.md` to check origin and create a missing branch from the branch that is currently checked out. For read-only inspection, report branch findings without switching.
 
 Workflow:
 
@@ -27,6 +33,8 @@ Workflow:
 11. Keep implementation out of this command unless the user explicitly asks to implement.
 12. **REQUIRED**: make acceptance criteria and required sensors objective.
 13. For specs where hooks should block (not just warn), add `Enforcement: blocking` to `spec.md`. Default is `advisory` (hooks are early-warning only, never block).
+
+Every new package contract must have an explicit `Estado: planejado` line. Update it when the package starts, is blocked, is cancelled or passes acceptance. Use the same state in the spec package table.
 
 ## Sensor scope in contracts
 

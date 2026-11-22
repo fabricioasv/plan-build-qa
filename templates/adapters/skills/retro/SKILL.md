@@ -5,6 +5,8 @@ description: Review Plan Build QA harness history and recommend whether to revis
 
 # Retro
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to run a retrospective on the harness itself, review whether the pipeline/constitution/sensors still fit, or run `/retro`. This is stage 4 of the developer-facing flow (`spec` -> `implement` -> `test` -> `retro`), separate from the harness's own 5-stage package pipeline.
 
 Canonical evidence lives under `.plan-build-qa/roadmap.md`, `.plan-build-qa/specs/*/evaluations/*.md`, and `pbq analyze --strict` output.

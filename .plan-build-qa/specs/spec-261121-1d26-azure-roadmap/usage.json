@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "spec": "spec-261121-1d26-azure-roadmap",
+  "unit": "USD por 1M tokens",
+  "packages": {
+    "1": {
+      "startedAt": "2026-11-21T11:02:27.279Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "auto"
+      ],
+      "endedAt": "2026-11-21T11:09:13.584Z",
+      "wallMs": 406305,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 1,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-11-21T11:02:27.279Z",
+          "endedAt": "2026-11-21T11:09:13.584Z",
+          "claimedIntervals": [
+            [
+              1795258947279,
+              1795259353584
+            ]
+          ],
+          "wallMs": 406305,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ]
+    },
+    "2": {
+      "startedAt": "2026-11-21T11:25:14.050Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "auto"
+      ],
+      "endedAt": "2026-11-21T11:35:37.256Z",
+      "wallMs": 623206,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 2,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-11-21T11:25:14.050Z",
+          "endedAt": "2026-11-21T11:33:08.438Z",
+          "claimedIntervals": [
+            [
+              1795260314050,
+              1795260788438
+            ]
+          ],
+          "wallMs": 474388,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-11-21T11:33:08.438Z",
+          "endedAt": "2026-11-21T11:35:37.256Z",
+          "claimedIntervals": [
+            [
+              1795260788438,
+              1795260937256
+            ]
+          ],
+          "wallMs": 148818,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ]
+    },
+    "3": {
+      "startedAt": "2026-11-21T11:44:04.451Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "auto"
+      ],
+      "endedAt": "2026-11-21T11:52:20.442Z",
+      "wallMs": 495991,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 2,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-11-21T11:44:04.451Z",
+          "endedAt": "2026-11-21T11:50:06.176Z",
+          "claimedIntervals": [
+            [
+              1795261444451,
+              1795261806176
+            ]
+          ],
+          "wallMs": 361725,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-11-21T11:50:06.176Z",
+          "endedAt": "2026-11-21T11:52:20.442Z",
+          "claimedIntervals": [
+            [
+              1795261806176,
+              1795261940442
+            ]
+          ],
+          "wallMs": 134266,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ]
+    }
+  },
+  "totals": {
+    "packages": 3,
+    "packagesWithoutTokens": 3,
+    "packagesWithoutPrice": 0,
+    "tokens": null,
+    "activeMs": null,
+    "wallMs": 1525502,
+    "spanMs": 2993163,
+    "costUsd": null
+  },
+  "final": true,
+  "updatedAt": "2026-11-21T11:52:20.442Z"
+}

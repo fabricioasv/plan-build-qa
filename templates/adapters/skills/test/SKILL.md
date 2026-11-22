@@ -5,6 +5,8 @@ description: Run, add, or troubleshoot Plan Build QA sensors and test validation
 
 # Test
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to test, validate, run sensors, diagnose failing sensors, or close a package. `test` is the **single verification gate** of the harness. It is the only place that runs sensors and decides pass/fail.
 
 > **Blocking rule**

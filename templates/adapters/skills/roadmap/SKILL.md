@@ -5,6 +5,8 @@ description: Inspect or update the Plan Build QA roadmap and keep spec status sy
 
 # Roadmap
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks about priorities, current work, completed specs, blocked specs, or what should happen next.
 
 Canonical roadmap:

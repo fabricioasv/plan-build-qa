@@ -7,7 +7,7 @@
     "pbq": "./bin/pbq.mjs"
   },
   "scripts": {
-    "test": "node ./tests/pbq-init-smoke.mjs && node ./tests/pbq-usage.mjs"
+    "test": "node ./tests/pbq-init-smoke.mjs && node ./tests/pbq-usage.mjs && node ./tests/pbq-mcp.mjs"
   },
   "keywords": [
     "ai-agents",
@@ -18,5 +18,8 @@
   "license": "MIT",
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "smol-toml": "^1.9.1"
   }
 }

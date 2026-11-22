@@ -5,6 +5,8 @@ description: Run pbq analyze to check Plan Build QA harness coherence.
 
 # Analyze
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to analyze the harness, check coherence, find violations, or run `/analyze`.
 
 ## Fluxo recomendado

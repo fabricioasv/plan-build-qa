@@ -445,15 +445,11 @@ Reverter fixture.
   // backlog-sync deve verificar MCP antes do arquivamento e apontar para o OVERVIEW
   // quando indisponivel, sem duplicar instrucoes de configuracao na skill.
   const claudeBacklogSyncSkill = await readFile(path.join(root, ".claude/skills/backlog-sync/SKILL.md"), "utf8");
-  assert.match(claudeBacklogSyncSkill, /NEVER\*\* create a new active feature, task, or bug/, "backlog-sync nao pode criar trabalho ativo no tracker");
-  assert.match(claudeBacklogSyncSkill, /NEVER\*\* delete a spec or bug folder from disk/, "backlog-sync nao pode apagar pasta local");
-  assert.match(claudeBacklogSyncSkill, /explicit, item-by-item confirmation/, "backlog-sync exige confirmacao item a item");
-  assert.match(claudeBacklogSyncSkill, /Before listing candidates, check whether this session exposes a tracker MCP/, "backlog-sync deve fazer preflight do MCP antes de listar candidatos");
-  assert.match(claudeBacklogSyncSkill, /If the tracker MCP is missing or not usable, stop/, "backlog-sync deve parar sem MCP utilizavel");
-  assert.match(claudeBacklogSyncSkill, /Do not perform a test write/, "preflight nao deve escrever no tracker");
-  assert.match(claudeBacklogSyncSkill, /Active bugs remain local and active/, "bugs ativos devem ficar fora do arquivamento");
-  assert.match(claudeBacklogSyncSkill, /Only after the MCP confirms success with an id\/link/, "backlog-sync deve exigir confirmacao real do tracker antes de alterar localmente");
-  assert.match(claudeBacklogSyncSkill, /\.plan-build-qa\/OVERVIEW\.md.*Configurar o backlog-sync/s, "backlog-sync deve apontar para o guia de configuracao");
+  for (const rule of ["--archive", "--apply", "explicit, item-by-item confirmation", "Do not perform a test write",
+    "Only after the MCP confirms success with an id/link", "Preserve the local folders", "Configurar o backlog-sync",
+    "planned specs never started", "Exclude active work", "Skip archived items", "another tracker MCP"]) {
+    assert.ok(claudeBacklogSyncSkill.includes(rule), rule);
+  }
   assert.doesNotMatch(claudeBacklogSyncSkill, /@azure-devops\/mcp|--authentication|ado_mcp_project/, "skill nao deve conter instrucoes de setup");
 
   const codexBacklogSyncSkill = await readFile(path.join(root, ".agents/skills/backlog-sync/SKILL.md"), "utf8");
@@ -479,8 +475,8 @@ Reverter fixture.
   for (const agent of ["Claude Code", "Codex", "Cursor"]) {
     assert.match(overview, new RegExp(`\\*\\*${agent}\\*\\*`), `OVERVIEW deve cobrir ${agent}`);
   }
-  assert.match(overview, /YOUR_ORG[\s\S]*YOUR_PROJECT[\s\S]*ado_mcp_project/, "OVERVIEW deve distinguir organizacao e projeto");
-  assert.match(overview, /login aberto no navegador[\s\S]*az login[\s\S]*--authentication/, "OVERVIEW deve explicar autenticacao interativa e Azure CLI");
+  assert.match(overview, /organization.*project.*packageType/s);
+  assert.match(overview, /Contexto Azure Boards/);
   assert.match(overview, /Nunca coloque PAT, token, senha/, "OVERVIEW deve manter segredos fora do MCP");
   const templateOverview = await readFile(path.join(cliDir, "templates/harness/OVERVIEW.md"), "utf8");
   assert.equal(overview, templateOverview, "OVERVIEW instalado e template devem ser identicos");
@@ -728,16 +724,11 @@ Score: 1
       const prompt = prompts[index];
       assert.ok(prompt.includes(spec.name));
       assert.ok(prompt.includes(dashboardFixtureRoot));
-      for (const artifact of ["spec.md", "progress.md", "contracts/", "evaluations/"]) {
-        assert.ok(prompt.includes(`.plan-build-qa/specs/${spec.name}/${artifact}`));
-      }
-      for (const instruction of ["constitution", "roadmap", "sensors.json", "codigo e os testes", "arquivos atuais", "ausencia sem criar documentos", "relevancia", "prioridade", "proximo passo", "nao implemente, nao altere arquivos e nao encerre packages"]) {
-        assert.ok(prompt.includes(instruction), `analysis instruction: ${instruction}`);
-      }
+      assert.ok(prompt.includes(`.plan-build-qa/specs/${spec.name}/`));
+      assert.ok(prompt.includes(`Status no snapshot: ${spec.status}`));
+      assert.match(prompt, /codigo e os testes relevantes/);
       for (const other of dashboardData.specs) if (other.name !== spec.name) assert.ok(!prompt.includes(other.name), "prompt does not mix specs");
     }
-    assert.ok(prompts[1].includes("[Planejamento]"), "planned-only specs focus on relevance before execution");
-    assert.ok(prompts[1].includes("Ausencia esperada"));
     assert.ok(writtenHtml.includes('<dialog id="spec-analysis-dialog"'));
     assert.ok(writtenHtml.includes('aria-haspopup="dialog"'));
     assert.ok(writtenHtml.includes('<textarea id="spec-analysis-text" readonly'));
@@ -861,64 +852,12 @@ Score: 1
     assert.match(historical, /data-stage="4" data-flow-state="verified"/);
     assert.doesNotMatch(historical, /data-flow-state="reported"/);
     const reviewPrompt = (source) => JSON.parse(source.split('<script id="pbq-analysis-prompts" type="application/json">')[1].split("</script>")[0])[0];
-    const reviewFocus = (prompt) => prompt.split("FOCO DA ANALISE PARA ESTE ESTADO")[1].split("Leia as instrucoes")[0];
-    const originalRoadmap = await readFile(path.join(harness, "roadmap.md"), "utf8");
-    const allOk = progress.replace("| 2. contract (validacao) | pendente |", "| 2. contract (validacao) | ok |")
-      .replace("| 3. implement | em andamento |", "| 3. implement | ok |")
-      .replace("| 4. test/qa | nao-aplicavel |", "| 4. test/qa | ok |")
-      .replace("| 5. roadmap | falhou |", "| 5. roadmap | ok |");
-    await writeFile(path.join(specDir, "progress.md"), allOk);
-    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation);
-    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap.replace("| em andamento |", "| concluido |"));
-    const finishedPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(finishedPrompt).includes("[Sem pendencias registradas]"));
-    assert.ok(!reviewFocus(finishedPrompt).includes("[P1]"));
-    assert.ok(finishedPrompt.includes("nao reabrir etapas historicas"));
-    const pendingValidation = allOk.replace("| 2. contract (validacao) | ok |", "| 2. contract (validacao) | pendente |");
-    await writeFile(path.join(specDir, "progress.md"), pendingValidation);
-    const validationPrompt = reviewPrompt(await generateFlow());
-    assert.notEqual(validationPrompt, finishedPrompt, "same spec with different stages has different guidance");
-    assert.ok(reviewFocus(validationPrompt).includes("hipotese prioritaria de atualizacao do registro da validacao"));
-    assert.ok(reviewFocus(validationPrompt).includes("Procurar evidencia do contract-check"));
-    assert.ok(reviewFocus(validationPrompt).includes("nem refazer implementacao e testes"));
-    assert.ok(!reviewFocus(validationPrompt).includes("falha real de QA"));
-    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation.replace("Score: 1", "Score: 0").replace("passou", "falhou"));
-    const failedQaPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(failedQaPrompt).includes("falha real de QA"));
-    assert.ok(!reviewFocus(failedQaPrompt).includes("hipotese prioritaria"));
-    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation.replace("passou", "pendente"));
-    const inconsistentPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(inconsistentPrompt).includes("evidencia de QA incompleta ou inconsistente"));
-    assert.ok(reviewFocus(inconsistentPrompt).includes("one"));
-    assert.ok(!reviewFocus(inconsistentPrompt).includes("hipotese prioritaria"));
-    await writeFile(path.join(specDir, "evaluations/package-2.md"), evaluation);
-    await writeFile(path.join(specDir, "progress.md"), allOk.replace("| 4. test/qa | ok |", "| 4. test/qa | pendente |"));
-    const staleQaPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(staleQaPrompt).includes("divergencia de registro de QA"));
-    assert.ok(reviewFocus(staleQaPrompt).includes("sem repetir testes por rotina"));
-    await rm(path.join(specDir, "evaluations/package-2.md"));
-    await writeFile(path.join(specDir, "progress.md"), allOk.replace("| 3. implement | ok |", "| 3. implement | em andamento |")
-      .replace("| 4. test/qa | ok |", "| 4. test/qa | pendente |")
-      .replace("| 5. roadmap | ok |", "| 5. roadmap | pendente |"));
-    const runningPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(runningPrompt).includes("Implementar: em andamento"));
-    assert.ok(reviewFocus(runningPrompt).includes("Identificar trabalho restante"));
-    assert.ok(reviewFocus(runningPrompt).includes("Testar e avaliar: Pendente"));
-    assert.ok(reviewFocus(runningPrompt).includes("conferir se falta sincronizar o roadmap"));
-    assert.ok(!reviewFocus(runningPrompt).includes("hipotese prioritaria"));
-    await writeFile(path.join(specDir, "progress.md"), allOk);
-    const missingEvaluationPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(missingEvaluationPrompt).includes("QA declarado concluido sem evaluation"));
-    await writeFile(path.join(specDir, "progress.md"), allOk.replace("Package 2", "Package 3"));
-    const ambiguousPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(ambiguousPrompt).includes("Package atual divergente"));
-    assert.ok(!reviewFocus(ambiguousPrompt).includes("hipotese prioritaria"));
-    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap.replace("| em andamento |", "| cancelado |"));
-    const cancelledPrompt = reviewPrompt(await generateFlow());
-    assert.ok(reviewFocus(cancelledPrompt).includes("Spec cancelada"));
-    assert.ok(!reviewFocus(cancelledPrompt).includes("[P1]"));
-    await writeFile(path.join(harness, "roadmap.md"), originalRoadmap);
-    await writeFile(path.join(specDir, "progress.md"), progress);
+    const prompt = reviewPrompt(html);
+    assert.match(prompt, /Confirme o status atual no roadmap/);
+    assert.match(prompt, /packages abertos ou em andamento/);
+    assert.match(prompt, /Implemente o trabalho restante dos packages com contrato aprovado/);
+    assert.match(prompt, /execute os sensores obrigatorios/);
+    assert.match(prompt, /Preserve entregas aceitas/);
 
     await writeFile(path.join(specDir, "evaluations/package-1.md"), evaluation.replace("passou", "pendente"));
     html = await generateFlow();

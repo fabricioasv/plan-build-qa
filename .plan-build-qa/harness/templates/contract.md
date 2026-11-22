@@ -3,6 +3,8 @@
 > **Regra de bloqueio**
 > **PARE** se este contrato nao delimitar objetivo, arquivos permitidos, mudancas permitidas, criterios de aceite e sensores obrigatorios.
 
+Estado: planejado
+
 ## Package
 
 ## Objetivo

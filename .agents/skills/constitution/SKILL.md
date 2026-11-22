@@ -5,6 +5,8 @@ description: Read, explain, or safely update permanent Plan Build QA project rul
 
 # Constitution
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks about architecture, testing, operations, repository rules, permanent guardrails, or rule changes.
 
 > **Permanent-rule rule**

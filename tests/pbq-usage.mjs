@@ -220,6 +220,21 @@ try {
     assert.equal(filtered.source, agent === "claude" ? "claude-code" : "codex");
     assert.deepEqual(filtered.agents, [agent]);
   }
+  ok(["usage", "start", root, "--spec", spec, "--package", "99"]);
+  ok(["usage", "record", root, "--spec", spec, "--package", "99", "--agent", "cursor",
+    "--tokens", "42", "--active-minutes", "5"]);
+  const standalone = (await json(specPath)).packages["99"];
+  assert.equal(standalone.tokens.total, 42);
+  assert.equal(standalone.activeMs, 300000);
+  const beforeEstimate = (await json(specPath)).packages["1"];
+  const estimateArgs = ["usage", "estimate", root, "--spec", spec, "--package", "1",
+    "--basis", "Execucao comparavel com IA", "--tokens", "400", "--active-minutes", "20"];
+  ok(estimateArgs);
+  ok(estimateArgs);
+  const afterEstimate = (await json(specPath)).packages["1"];
+  assert.deepEqual(afterEstimate.segments, beforeEstimate.segments);
+  assert.deepEqual(afterEstimate.estimate, { basis: "Execucao comparavel com IA", tokens: 400, activeMs: 1200000 });
+
   console.log("[pbq] Usage integration: Claude, Codex, Cursor, bugs e vigencias passaram.");
 } finally {
   await rm(root, { recursive: true, force: true });

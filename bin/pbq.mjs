@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } f
 import { createReadStream, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import os from "node:os";
+import { linksPath, planAzureMcp } from "./azure-mcp.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -18,7 +19,7 @@ const HARNESS_DIR = ".plan-build-qa";
 const DASHBOARD_TOKEN_PRICE_HISTORY = [
   { effectiveFrom: "2026-01-01", usdPerToken: null }
 ];
-const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync"];
+const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request"];
 const PBQ_TEMPLATE_VERSION = 2;
 const ALLOWED_SPEC_STATUS = new Set(["planejado", "em andamento", "bloqueado", "concluido", "cancelado"]);
 const ALLOWED_AGENTS = new Set(["claude", "codex", "cursor"]);
@@ -53,11 +54,6 @@ const REQUIRED_FILES = [
   `${HARNESS_DIR}/manifest.json`
 ];
 
-main().catch((error) => {
-  console.error(`[pbq] ${error.message}`);
-  process.exitCode = 1;
-});
-
 async function main() {
   const args = process.argv.slice(2);
   const command = args.shift();
@@ -74,6 +70,12 @@ async function main() {
 
   if (command === "sensor") {
     await runSensorCommand(args);
+    return;
+  }
+
+  if (command === "azure-links") {
+    const { runAzureLinks } = await import("./azure-links.mjs");
+    await runAzureLinks(process.cwd(), args);
     return;
   }
 
@@ -121,10 +123,14 @@ async function main() {
     throw new Error(`Comando desconhecido: ${command}`);
   }
 
-  const options = parseInitArgs(args);
+  const options = parseInstallArgs(args);
   const targetRoot = path.resolve(options.targetPath);
-  await ensureDirectory(targetRoot);
-
+  const manifest = await readManifest(targetRoot);
+  if (options.integrateAgents && Object.keys(manifest?.files ?? {}).some(isRetiredRoadmapAdapter)) {
+    throw new Error("Para migrar roadmap-sync para backlog-sync, execute pbq update com os mesmos agentes.");
+  }
+  const mcpFiles = await planAzureMcp(targetRoot, options);
+  await ensureDirectory(targetRoot, options);
   const localSkills = options.integrateAgents
     ? await planLocalSkillUpdate(targetRoot, options.agents) : {};
   const project = await inspectProject(targetRoot);
@@ -152,7 +158,26 @@ async function main() {
   }
 
   const catalog = await loadSensorCatalog();
+  await applyMcpFiles(targetRoot, mcpFiles, options);
   printSummary(targetRoot, project, events, options, catalog.length);
+}
+
+async function applyMcpFiles(root, files, options) {
+  for (const [relative, content] of files) {
+    if (relative === linksPath) {
+      if (!options.dryRun) {
+        // Another installer or sync may already have populated this state file.
+        try {
+          await writeFile(path.join(root, relative), content, { flag: "wx" });
+        } catch (error) {
+          if (error.code !== "EEXIST") throw error;
+        }
+      }
+    } else {
+      await updateManagedFile(root, relative, content, options, []);
+    }
+    console.log(`[pbq] MCP${options.dryRun ? " (dry-run)" : ""}: ${relative}`);
+  }
 }
 
 function isHelpRequest(value) {
@@ -174,7 +199,7 @@ function parseAgentsOption(value) {
   return agents;
 }
 
-function parseInitArgs(args) {
+function parseInstallArgs(args) {
   const options = {
     targetPath: ".",
     force: false,
@@ -193,6 +218,10 @@ function parseInitArgs(args) {
       options.integrateAgents = false;
     } else if (arg === "--agents") {
       options.agents = parseAgentsOption(readOptionValue(args, ++index, "--agents"));
+    } else if (["--mcp", "--ado-auth"].includes(arg)) {
+      options[arg] = readOptionValue(args, ++index, arg);
+    } else if (arg === "--ado-org" || arg === "--ado-project") {
+      throw new Error(`Opcao removida: ${arg}. Configure organization e project em .plan-build-qa/azure-devops.json.`);
     } else if (arg.startsWith("--")) {
       throw new Error(`Opcao desconhecida: ${arg}`);
     } else {
@@ -863,6 +892,9 @@ Opcoes:
                           uma referencia direta a ele.
                           skills de agente novo (ex.: retro) sao instaladas junto, conforme os
                           agentes escolhidos.
+  --mcp azure-devops        instala o MCP para os agentes selecionados
+                          destino e tipos em .plan-build-qa/azure-devops.json
+  --ado-auth <pat|interactive>  padrao pat, via ADO_MCP_AUTH_TOKEN
   --force                 sobrescreve arquivos existentes gerados pelo harness
   --dry-run               mostra o que seria criado/alterado
   --no-agent-integration  nao cria/atualiza AGENTS.md, CLAUDE.md, .claude/skills, .agents/skills
@@ -884,6 +916,9 @@ Atualiza templates/skills de uma instalacao existente usando .plan-build-qa/mani
                           apaga os artefatos exclusivos dele (.claude/skills, .agents/skills ou
                           .cursor/commands) SE ainda estiverem identicos ao ultimo template
                           instalado; se foram customizados, sao preservados (nao apagados).
+  --mcp azure-devops        instala o MCP para os agentes selecionados
+                          destino e tipos em .plan-build-qa/azure-devops.json
+  --ado-auth <pat|interactive>  padrao pat, via ADO_MCP_AUTH_TOKEN
   --no-agent-integration  dispensa --agents; nao toca integracao de agente nenhuma
 
 Comportamento:
@@ -955,8 +990,16 @@ Exemplos:
   pbq contract check . --contract .plan-build-qa/specs/spec-001/contracts/package-1.md
   pbq contract check . --spec spec-001-login --package 1`,
 
-    usage: `pbq usage start [path] --bug <bug-name> [--agent auto|claude|codex|cursor]
-pbq usage record [path] --bug <bug-name> [--agent auto|claude|codex|cursor] [--tokens N] [--active-minutes N] [--token-price USD/1M]
+    usage: `pbq usage start . --spec <spec> --package <N>
+pbq usage record . --spec <spec> --package <N> [--agent <agente>] [--since <inicio ISO>] [--tokens N] [--active-minutes N]
+
+pbq usage estimate . --spec <spec> --package <N> --basis <evidencia> [--tokens N] [--active-minutes N]
+
+A coleta de package roda sem sensores. Inicie antes do trabalho e registre ao terminar.
+
+pbq usage start [path] --bug <bug-name> [--agent auto|claude|codex|cursor]
+pbq usage estimate [path] --bug <bug-name> --basis <evidencia> [--tokens N] [--active-minutes N]
+pbq usage record [path] --bug <bug-name> [--basis <fonte-da-medicao-retroativa>] [--agent auto|claude|codex|cursor] [--tokens N] [--active-minutes N] [--token-price USD/1M]
 
 Inicia e registra consumo incremental da investigacao de um bug existente.
 Claude Code/Codex: coleta local automatica. Cursor: --agent cursor e --tokens medidos.
@@ -1090,7 +1133,7 @@ Comandos:
   sensor     adiciona ou lista sensores computacionais
   analyze    valida coerencia minima entre artefatos do harness
   contract   valida mecanicamente contratos de package
-  usage      registra consumo de investigacao por bug (inclui Cursor manual)
+  usage      registra tempo e tokens de packages e bugs sem executar sensores
   package    fecha package executando sensores e gerando evaluation
   guard      roda sensores por evento (advisory por default)
   hooks      instala/verifica hook de pre-commit
@@ -1115,6 +1158,10 @@ Ajuda por comando:
 Exemplos:
   pbq init . --agents claude
   pbq update . --agents 'codex,claude,cursor' --dry-run
+  pbq update . --agents 'claude,codex,cursor' --mcp azure-devops
+    Azure Boards: use /backlog-sync com --date YYMMDD, --all ou --id <id1> <id2> (no Codex, $backlog-sync).
+    Para publicar: /backlog-sync --apply --id <id1> <id2>.
+  No agente: /pull-request <branch-destino> para abrir um PR no Azure Repos.
   pbq sensor list .
   pbq analyze .
   pbq contract check . --spec spec-001-exemplo --package 1
@@ -1850,15 +1897,15 @@ function parseClosedPackages(progress) {
 }
 
 async function runUpdateCommand(args) {
-  const options = parseUpdateArgs(args);
+  const options = parseInstallArgs(args);
   const targetRoot = path.resolve(options.targetPath);
-  await ensureDirectory(targetRoot);
   const harnessRoot = path.join(targetRoot, HARNESS_DIR);
   if (!existsSync(harnessRoot)) {
     throw new Error(`Harness nao encontrado em ${HARNESS_DIR}. Rode pbq init primeiro.`);
   }
 
   // Validate all local skills before any managed file is changed.
+  const mcpFiles = await planAzureMcp(targetRoot, options);
   const localSkills = options.integrateAgents
     ? await planLocalSkillUpdate(targetRoot, options.agents) : {};
   const project = await inspectProject(targetRoot);
@@ -1869,6 +1916,11 @@ async function runUpdateCommand(args) {
   const events = [];
   const manifestPath = `${HARNESS_DIR}/manifest.json`;
   const nextManifest = JSON.parse(generated[manifestPath]);
+  if (!options.integrateAgents) {
+    for (const [relative, metadata] of Object.entries(previousManifest?.files ?? {})) {
+      if (isRetiredRoadmapAdapter(relative)) nextManifest.files[relative] = metadata;
+    }
+  }
 
   for (const [relativePath, latest] of Object.entries(generated)) {
     if (relativePath === `${HARNESS_DIR}/sensors.json` || relativePath === `${HARNESS_DIR}/roadmap.md` || relativePath === manifestPath) continue;
@@ -1886,6 +1938,8 @@ async function runUpdateCommand(args) {
 
   if (options.integrateAgents) {
     await removeUnselectedAgentFiles(targetRoot, options, previousManifest, generated, events);
+    const existingInstructions = ["AGENTS.md", "CLAUDE.md"].filter((name) => existsSync(path.join(targetRoot, name)));
+    await integrateAgentInstructions(targetRoot, existingInstructions, options, events, true);
   }
 
   await migrateLegacySpecDirectories(targetRoot, options, events);
@@ -1893,35 +1947,8 @@ async function runUpdateCommand(args) {
   if (!options.dryRun) await migrateSensorsV1ToV2(targetRoot);
   await mergeGuardHookInSettings(targetRoot, options, events);
   const catalog = await loadSensorCatalog();
+  await applyMcpFiles(targetRoot, mcpFiles, options);
   printUpdateSummary(targetRoot, events, options, catalog.length);
-}
-
-function parseUpdateArgs(args) {
-  const options = {
-    targetPath: ".",
-    dryRun: false,
-    force: false,
-    integrateAgents: true,
-    agents: null
-  };
-
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--dry-run") options.dryRun = true;
-    else if (arg === "--force") options.force = true;
-    else if (arg === "--no-agent-integration") options.integrateAgents = false;
-    else if (arg === "--agents") options.agents = parseAgentsOption(readOptionValue(args, ++index, "--agents"));
-    else if (arg.startsWith("--")) throw new Error(`Opcao desconhecida: ${arg}`);
-    else options.targetPath = arg;
-  }
-
-  if (options.integrateAgents && !options.agents) {
-    throw new Error(
-      "Informe --agents <claude,codex,cursor> (obrigatorio), ou use --no-agent-integration para pular a integracao de agente."
-    );
-  }
-
-  return options;
 }
 
 async function migrateLegacySpecDirectories(root, options, events) {
@@ -1957,7 +1984,7 @@ async function migrateLegacySpecDirectories(root, options, events) {
 
   for (const item of renames) {
     if (!options.dryRun) {
-      await rename(path.join(specsRoot, item.oldName), path.join(specsRoot, item.newName));
+      await migrateBacklogDirectory(root, specsRoot, item);
     }
     events.push({ type: "spec-migrate", path: `${HARNESS_DIR}/specs/${item.oldName}`, oldName: item.oldName, newName: item.newName });
   }
@@ -1996,10 +2023,18 @@ async function migrateLegacyBugDirectories(root, options, events) {
 
   for (const item of renames) {
     if (!options.dryRun) {
-      await rename(path.join(bugsRoot, item.oldName), path.join(bugsRoot, item.newName));
+      await migrateBacklogDirectory(root, bugsRoot, item);
     }
     events.push({ type: "bug-migrate", path: `${HARNESS_DIR}/bugs/${item.oldName}`, oldName: item.oldName, newName: item.newName });
   }
+}
+
+async function migrateBacklogDirectory(root, directory, { oldName, newName }) {
+  if (existsSync(path.join(root, HARNESS_DIR, "azure-devops.json"))) {
+    const { retainAzureIdentity } = await import("./azure-links.mjs");
+    await retainAzureIdentity(root, oldName, newName);
+  }
+  await rename(path.join(directory, oldName), path.join(directory, newName));
 }
 
 async function buildMigratedSpecName(specPath, oldName, occupiedNames) {
@@ -2209,6 +2244,7 @@ async function removeDeprecatedManagedFiles(targetRoot, generated, options, prev
   skip.add(`${HARNESS_DIR}/manifest.json`);
 
   for (const [relativePath, previousEntry] of Object.entries(previousManifest.files)) {
+    if (!options.integrateAgents && isRetiredRoadmapAdapter(relativePath)) continue;
     if (skip.has(relativePath)) continue;
     if (Object.prototype.hasOwnProperty.call(generated, relativePath)) continue;
 
@@ -2702,6 +2738,26 @@ async function collectDashboardState(root) {
     );
   }
 
+  const bugs = await buildDashboardBugs(root);
+  let syncState = "sem configuracao";
+  let syncStatus = {};
+  if (existsSync(path.join(harnessRoot, "azure-devops.json"))) {
+    try {
+      const { dashboardAzureStatus } = await import("./azure-links.mjs");
+      syncStatus = await dashboardAzureStatus(root);
+      syncState = "pendente";
+    } catch {
+      syncState = "indisponivel";
+    }
+  }
+  for (const spec of dashboardSpecs) {
+    spec.syncStatus = syncStatus[spec.name] ?? syncState;
+    for (const pkg of spec.packages) {
+      pkg.syncStatus = syncStatus[spec.name + "/package-" + pkg.number] ?? syncState;
+    }
+  }
+  for (const bug of bugs) bug.syncStatus = syncStatus[bug.name] ?? syncState;
+
   dashboardSpecs.sort((a, b) => compareDashboardSpecs(a, b, "updated-desc"));
   const rows = dashboardSpecs.map((spec) => buildSpecDashboardRow(spec, sensors));
 
@@ -2724,7 +2780,7 @@ async function collectDashboardState(root) {
     summary: summarizeDashboardSpecs(dashboardSpecs),
     specs: dashboardSpecs,
     rows,
-    bugs: await buildDashboardBugs(root),
+    bugs,
     activity: dashboardActivity(dashboardSpecs, rows, sensors)
   };
 }
@@ -3162,13 +3218,13 @@ function resolveUsageTargetFromContract(options, contractPath) {
   return match ? { spec: match[1], packageNumber: match[2] } : null;
 }
 
-async function markPackageUsageStart(root, spec, packageNumber, now = new Date()) {
+async function markPackageUsageStart(root, spec, packageNumber, now = new Date(), source = "contract-check") {
   if (!existsSync(path.join(root, HARNESS_DIR, "specs", spec))) return;
   const usage = (await readSpecUsage(root, spec)) || emptySpecUsage(spec);
   const key = String(Number(packageNumber) || packageNumber);
   const record = usage.packages[key] || {};
   if (record.startedAt) return;
-  usage.packages[key] = { ...record, startedAt: now.toISOString(), startedAtSource: "contract-check" };
+  usage.packages[key] = { ...record, startedAt: now.toISOString(), startedAtSource: source };
   await writeSpecUsage(root, spec, usage);
 }
 
@@ -3482,11 +3538,15 @@ async function requireBug(root, bug) {
 
 async function runUsageCommand(args) {
   const action = args.shift();
-  if (!["start", "record"].includes(action)) throw new Error("Uso: pbq usage start|record [path] --bug <bug> [--tokens N] [--active-minutes N] [--token-price USD/1M]");
+  if (!["start", "record", "estimate"].includes(action)) throw new Error("Uso: pbq usage start|record [path] --bug <bug> [--tokens N] [--active-minutes N] [--token-price USD/1M]");
   const options = { targetPath: "." };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--bug") options.bug = readOptionValue(args, ++index, arg);
+    else if (arg === "--spec") options.spec = readOptionValue(args, ++index, arg);
+    else if (arg === "--package") options.packageNumber = readOptionValue(args, ++index, arg);
+    else if (arg === "--basis") options.basis = readOptionValue(args, ++index, arg);
+    else if (arg === "--since") options.since = readOptionValue(args, ++index, arg);
     else if (arg === "--agent") options.agent = parseUsageAgent(readOptionValue(args, ++index, arg));
     else if (["--tokens", "--active-minutes", "--token-price"].includes(arg)) {
       const field = { "--tokens": "tokens", "--active-minutes": "activeMinutes", "--token-price": "tokenPrice" }[arg];
@@ -3495,18 +3555,83 @@ async function runUsageCommand(args) {
     else options.targetPath = arg;
   }
   const root = path.resolve(options.targetPath);
+  if (options.spec || options.packageNumber) {
+    if (options.bug || !isRecognizedSpecName(options.spec ?? "") || !/^[1-9]\d*$/.test(options.packageNumber ?? "")) {
+      throw new Error("Informe --spec e --package para medir um package.");
+    }
+    const directory = path.join(root, HARNESS_DIR, "specs", options.spec);
+    if (!existsSync(path.join(directory, "spec.md"))) throw new Error("Spec nao encontrada.");
+    if (action === "estimate") {
+      if (!options.basis?.trim() || (options.tokens === undefined && options.activeMinutes === undefined) ||
+          options.since !== undefined || (options.tokens !== undefined && !Number.isSafeInteger(options.tokens))) {
+        throw new Error("Informe --basis e pelo menos uma medida: --tokens (inteiro) ou --active-minutes.");
+      }
+      const contract = path.join(directory, "contracts", `package-${options.packageNumber}.md`);
+      if (!existsSync(contract)) throw new Error("Contrato do package nao encontrado.");
+      const usage = (await readSpecUsage(root, options.spec)) || emptySpecUsage(options.spec);
+      const record = usage.packages[options.packageNumber] ?? {};
+      const estimate = { ...record.estimate, basis: options.basis.trim() };
+      if (options.tokens !== undefined) estimate.tokens = options.tokens;
+      if (options.activeMinutes !== undefined) estimate.activeMs = Math.round(options.activeMinutes * 60000);
+      usage.packages[options.packageNumber] = { ...record, estimate };
+      await writeSpecUsage(root, options.spec, usage);
+      console.log(`[pbq] Estimativa registrada no package ${options.packageNumber}.`);
+      return;
+    }
+    if (action === "start") {
+      if (options.since) throw new Error("Use --since com usage record.");
+      await markPackageUsageStart(root, options.spec, options.packageNumber, new Date(), "usage-start");
+      console.log("[pbq] Janela de consumo do package iniciada.");
+      return;
+    }
+    const usage = await readSpecUsage(root, options.spec);
+    const record = normalizeUsageRecord(usage?.packages[options.packageNumber]);
+    if (options.since) {
+      const since = Date.parse(options.since);
+      if (!Number.isFinite(since) || since >= Date.now() ||
+          (record.endedAt && since < Date.parse(record.endedAt))) {
+        throw new Error("--since deve indicar um inicio anterior a agora, sem sobrepor consumo ja registrado.");
+      }
+      options.usageSince = new Date(since).toISOString();
+    } else if (!record.startedAt && options.tokens === undefined && options.activeMinutes === undefined) {
+      throw new Error("Execute pbq usage start antes do trabalho ou informe --since com o inicio real.");
+    } else if (!record.startedAt) {
+      options.usageSince = new Date().toISOString();
+    }
+    const evaluation = path.join(directory, "evaluations", `package-${options.packageNumber}.md`);
+    const score = existsSync(evaluation) ? parseEvaluationScore(await readFile(evaluation, "utf8")) : record.score;
+    const measured = await recordPackageUsage(root, options, { score });
+    console.log(formatPackageUsageLine(options.packageNumber, measured));
+    return;
+  }
+  if (options.since) throw new Error("--since exige --spec e --package.");
   const directory = await requireBug(root, options.bug || "");
   tokenPriceHistory();
   const usagePath = path.join(directory, USAGE_FILE_NAME);
   const usage = await readUsageFile(usagePath) || { version: 1, bug: options.bug, packages: {}, final: false };
   const record = normalizeUsageRecord(usage.packages["1"]);
   const now = new Date().toISOString();
-  if (action === "start") {
+  if (action === "estimate") {
+    if (!options.basis?.trim() || (options.tokens === undefined && options.activeMinutes === undefined) ||
+        (options.tokens !== undefined && !Number.isSafeInteger(options.tokens))) {
+      throw new Error("Informe --basis e pelo menos uma medida: --tokens (inteiro) ou --active-minutes.");
+    }
+    const estimate = { ...record.estimate, basis: options.basis.trim() };
+    if (options.tokens !== undefined) estimate.tokens = options.tokens;
+    if (options.activeMinutes !== undefined) estimate.activeMs = Math.round(options.activeMinutes * 60000);
+    usage.packages["1"] = { ...record, estimate };
+  } else if (action === "start") {
     if (!record.startedAt) usage.packages["1"] = { ...record, agent: options.agent || "auto", startedAt: now, startedAtSource: "usage-start" };
   } else {
-    if (!record.startedAt) throw new Error("Execute pbq usage start --bug antes de registrar consumo.");
-    const segment = await measureUsageSegment(root, record.segments.at(-1)?.endedAt || record.startedAt, now, { ...options, agent: options.agent || record.agent || "auto" });
-    usage.packages["1"] = summarizePackageSegments({ ...record, segments: [...record.segments, segment] });
+    const supplied = options.tokens !== undefined && options.activeMinutes !== undefined;
+    const historic = supplied && (!record.startedAt || Boolean(options.basis?.trim()));
+    if (!record.startedAt && !historic) throw new Error("Execute pbq usage start --bug ou informe --tokens e --active-minutes medidos.");
+    const basis = options.basis?.trim() || "Medicao retroativa informada";
+    const segments = historic ? record.segments.filter((entry) => entry.measurementBasis !== basis) : record.segments;
+    const start = historic ? null : record.segments.at(-1)?.endedAt || record.startedAt;
+    const segment = await measureUsageSegment(root, start, now, { ...options, agent: options.agent || record.agent || "auto" });
+    if (historic) segment.measurementBasis = basis;
+    usage.packages["1"] = summarizePackageSegments({ ...record, segments: [...segments, segment] });
     usage.totals = computeUsageTotals(usage.packages);
   }
   usage.updatedAt = now;
@@ -3546,7 +3671,8 @@ function summarizePackageSegments(base) {
     costIncomplete: segments.some((segment) => segment.tokens && segment.costUsd === null),
     attempts: segments.length,
     score: last.score ?? null,
-    segments
+    segments,
+    ...(base.estimate ? { estimate: base.estimate } : {})
   };
 }
 
@@ -3573,14 +3699,16 @@ async function recordPackageUsage(root, options, result) {
   const usage = (await readSpecUsage(root, spec)) || emptySpecUsage(spec);
   const key = String(Number(options.packageNumber) || options.packageNumber);
   const record = normalizeUsageRecord(usage.packages[key]);
-  const start = await resolvePackageUsageStart(root, spec, usage, key);
+  const start = options.usageSince ? { startedAt: options.usageSince, source: "usage-since" }
+    : await resolvePackageUsageStart(root, spec, usage, key);
   const endedAt = result.executedAt || new Date().toISOString();
   const segment = await measureUsageSegment(root, start.startedAt, endedAt, { ...options, score: result.score });
   if (options.bug) segment.bug = options.bug;
   usage.packages[key] = summarizePackageSegments({
-    startedAt: record.startedAt || start.startedAt,
-    startedAtSource: record.startedAtSource || start.source,
-    segments: [...record.segments, segment]
+    startedAt: options.usageSince && !record.segments.length ? start.startedAt : record.startedAt || start.startedAt,
+    startedAtSource: options.usageSince && !record.segments.length ? start.source : record.startedAtSource || start.source,
+    segments: [...record.segments, segment],
+    estimate: record.estimate
   });
 
   const specPath = path.join(root, HARNESS_DIR, "specs", spec, "spec.md");
@@ -3612,7 +3740,7 @@ function buildDashboardUsage(usage, currentPrice = resolveTokenPrice()) {
   if (!usage) return null;
   const packages = Object.entries(usage.packages || {})
     .map(([number, raw]) => [number, normalizeUsageRecord(raw)])
-    .filter(([, record]) => record.segments.length > 0)
+    .filter(([, record]) => record.segments.length > 0 || record.estimate)
     .map(([number, record]) => {
       const prices = record.segments.map((segment) => priceUsageSegment(segment));
       const costEstimated = prices.some((price) => price.costEstimated);
@@ -3621,8 +3749,9 @@ function buildDashboardUsage(usage, currentPrice = resolveTokenPrice()) {
       const lastPrice = prices.at(-1)?.pricePerMillionUsd ?? null;
       return {
         number: Number(number),
-        startedAt: record.startedAt || record.segments[0].startedAt || null,
-        endedAt: last.endedAt,
+        startedAt: record.startedAt || record.segments[0]?.startedAt || null,
+        endedAt: last?.endedAt ?? null,
+        estimate: record.estimate ?? null,
         tokens: sumUsageTokens(record.segments.map((segment) => segment.tokens)),
         source: [...new Set(record.segments.filter((segment) => segment.tokens).map((segment) => segment.source))].join("+") || "unavailable",
         activeMs: sumUsageValues(record.segments.map((segment) => segment.activeMs)),
@@ -3770,108 +3899,26 @@ function buildDashboardFlow(spec, pkg = null) {
   return nodes;
 }
 
-function buildSpecReviewContext(spec) {
-  const snapshot = [`Status da spec: ${spec.status}; pasta: ${spec.materialized ? "presente" : "ausente"}.`];
-  const focus = [];
-  const progressPackage = Number(spec.progress.currentPackage) || null;
-  const roadmapPackage = Number(spec.currentPackage) || null;
-  const current = progressPackage || roadmapPackage;
-  const ambiguous = progressPackage && roadmapPackage && progressPackage !== roadmapPackage;
-  const done = (node) => ["reported", "verified", "skipped"].includes(node.state);
-  if (spec.status === "cancelado") {
-    snapshot.push("Spec cancelada; etapas e artefatos remanescentes nao implicam trabalho ativo.");
-    focus.push("[Contexto] Spec cancelada: avaliar somente se ha pendencia de encerramento ou dependencia ativa; nao propor retomada sem decisao do usuario.");
-    return { snapshot, focus };
-  }
-  if (!spec.materialized && spec.status === "planejado") {
-    snapshot.push("Apenas no roadmap, sem pasta ou packages materializados.");
-    focus.push("[Planejamento] Avaliar relevancia e prioridade antes de iniciar a spec. Ausencia esperada de contrato, implementacao e testes nao e uma falha nem evidencia de execucao pendente.");
-    return { snapshot, focus };
-  }
-  if (spec.status === "bloqueado") focus.push("[P1] Spec bloqueada: identificar o bloqueio registrado e a decisao ou dependencia necessaria antes de sugerir continuidade.");
-  if (ambiguous) focus.push(`[P1] Package atual divergente: progress=${progressPackage}, roadmap=${roadmapPackage}. Esclarecer a atribuicao do quadro antes de inferir pendencias das etapas.`);
-  if (!spec.artifacts?.spec) focus.push("[P1] Artefato spec.md ausente: conferir a origem e o escopo registrado; nao classificar isto como simples atualizacao de status.");
-  for (const pkg of spec.packages.length ? spec.packages : [null]) {
-    const label = pkg ? `Package ${pkg.number}` : "Quadro da spec";
-    const nodes = buildDashboardFlow(spec, pkg);
-    const unresolvedSensors = pkg ? pkg.requiredSensors.filter((required) => !pkg.evaluationSensors.some((sensor) => sensor.name === required.name && sensor.status === "passou")) : [];
-    const failures = pkg ? pkg.evaluationSensors.filter((sensor) => sensor.status === "falhou") : [];
-    const approved = pkg?.evaluationExists && pkg.score === 1 && !unresolvedSensors.length && !failures.length;
-    const assigned = !ambiguous && (pkg ? current === pkg.number : !spec.packages.length);
-    const historicalAccepted = pkg && !assigned && approved && pkg.contractExists;
-    snapshot.push(`${label}: contrato=${pkg ? pkg.contractExists ? "presente" : "ausente" : "sem package"}; evaluation=${pkg?.evaluationExists ? `Score ${pkg.score ?? "ausente"}` : "sem registro"}.`);
-    if (historicalAccepted) {
-      snapshot.push(`${label}: aceite registrado por evaluation consistente. Quadro atual nao atribuido a este package; nao reabrir etapas historicas por ausencia de quadro individual.`);
-      continue;
-    }
-    if (assigned) snapshot.push(...nodes.map((node) => `${label} / ${node.title}: ${node.label}; fonte=${node.source || "sem registro"}.`));
-    else snapshot.push(`${label}: quadro de etapas nao atribuivel; nao herdar estados do package atual.`);
-    if (pkg?.evaluationSensors.length) snapshot.push(`${label} / sensores: ${pkg.evaluationSensors.map((sensor) => `${sensor.name}=${sensor.status}`).join(", ")}.`);
-    let qaHandled = false;
-    if (pkg?.evaluationExists) {
-      qaHandled = true;
-      if (pkg.score === 0 || failures.length) {
-        focus.push(`[P1] ${label}: falha real de QA registrada (Score ${pkg.score ?? "ausente"}${failures.length ? `; sensores: ${failures.map((sensor) => sensor.name).join(", ")}` : ""}). Investigar evidencia da reprovacao; nao reduzir a uma atualizacao documental.`);
-      } else if (!approved) {
-        focus.push(`[P1] ${label}: evidencia de QA incompleta ou inconsistente (Score ${pkg.score ?? "ausente"}; sensores obrigatorios sem aprovacao: ${unresolvedSensors.map((sensor) => sensor.name).join(", ") || "conferir evaluation"}). Priorizar esta divergencia antes de hipoteses de simples atualizacao de registro.`);
-      } else if (nodes[3].state === "conflict") {
-        focus.push(`[P2] ${label}: divergencia de registro de QA. A evaluation registra Score 1 e sensores aprovados, mas o progress diverge. Conferir datas e evidencias atuais; pode faltar sincronizar o quadro, sem repetir testes por rotina.`);
-      }
-    }
-    if (pkg && !pkg.contractExists) focus.push(`[P2] ${label}: contrato ausente. Verificar se este package e trabalho futuro ainda nao iniciado ou se falta um artefato exigido; nao presumir validacao executada.`);
-    if (!assigned) {
-      if (pkg && !pkg.evaluationExists) focus.push(`[P2] ${label}: sem evaluation e sem quadro individual atribuivel. Distinguir package futuro, trabalho ainda pendente e falta de registro antes de sugerir execucao; nao herdar etapas atuais.`);
-      continue;
-    }
-    for (const node of nodes) {
-      if (done(node) || node.state === "artifact" || node.index === 3 && qaHandled || node.index === 1 && pkg && !pkg.contractExists) continue;
-      const prefix = `${label} / ${node.title}`;
-      if (["failed", "conflict"].includes(node.state)) {
-        focus.push(`[P1] ${prefix}: ${node.label}. Investigar a falha ou evidencia contraditoria antes de sugerir atualizacao de registro.`);
-      } else if (node.index === 1 && pkg?.contractExists && ["reported", "verified"].includes(nodes[2].state) && approved && !nodes.some((other) => other.index !== 3 && ["failed", "conflict"].includes(other.state))) {
-        focus.push(`[P2] ${prefix}: hipotese prioritaria de atualizacao do registro da validacao. Contrato presente, implementacao concluida e QA com aceite consistente tornam plausivel uma lacuna documental. Procurar evidencia do contract-check antes de sugerir correcao do status; nao afirmar que foi executado nem refazer implementacao e testes.`);
-      } else if (node.index === 2 && approved && ["pending", "missing"].includes(node.state)) {
-        focus.push(`[P2] ${prefix}: possivel lacuna no registro da implementacao, pois ha aceite de QA. Conferir diff, contrato e evidencias; testes aprovados nao provam esta etapa nem justificam refaze-la automaticamente.`);
-      } else if (node.index === 4 && ["pending", "missing"].includes(node.state)) {
-        focus.push(`[P2] ${prefix}: conferir se falta sincronizar o roadmap com o resultado registrado e o proximo passo, sem reabrir etapas concluidas.`);
-      } else if (node.state === "running") {
-        focus.push(`[P2] ${prefix}: em andamento. Identificar trabalho restante e impedimentos dentro do contrato; nao tratar como mera atualizacao documental sem evidencia.`);
-      } else {
-        focus.push(`[P2] ${prefix}: ${node.label}. Conferir o registro e a necessidade atual desta etapa; sem registro nao significa nao executado e pendente nao autoriza refazer etapas concluidas.`);
-      }
-    }
-    if (pkg && nodes[3].state === "reported" && !pkg.evaluationExists) focus.push(`[P2] ${label}: QA declarado concluido sem evaluation. Procurar o registro do aceite antes de propor executar testes novamente.`);
-  }
-  if (!focus.length) focus.push("[Sem pendencias registradas] As etapas atribuidas estao concluidas ou nao se aplicam e os aceites existentes sao consistentes. Resumir o resultado; nao reabrir trabalho nem executar auditoria generica. So apontar pendencia se os arquivos atuais trouxerem evidencia contraditoria.");
-  focus.sort((left, right) => Number(!left.startsWith("[P1]")) - Number(!right.startsWith("[P1]")));
-  return { snapshot, focus };
-}
-
 function buildSpecReviewPrompt(root, spec) {
-  const directory = `${HARNESS_DIR}/specs/${spec.name}`;
-  const context = buildSpecReviewContext(spec);
   return [
-    `Analise e avalie as pendencias da spec "${spec.name}" no repositorio "${root}".`,
-    "",
-    "RETRATO DO SNAPSHOT (confirmar nos arquivos atuais)",
-    ...context.snapshot,
-    "",
-    "FOCO DA ANALISE PARA ESTE ESTADO",
-    ...context.focus,
-    "",
-    "Leia as instrucoes dos agentes deste projeto, a constitution em .plan-build-qa/constitution/ e a linha desta spec em .plan-build-qa/roadmap.md.",
-    `Confira ${directory}/spec.md, ${directory}/progress.md, ${directory}/contracts/ e ${directory}/evaluations/, alem de .plan-build-qa/sensors.json.`,
-    "Consulte o codigo e os testes relacionados apenas para esclarecer as pendencias e hipoteses acima. Confirme os arquivos atuais; o snapshot pode estar desatualizado.",
-    "Preserve como OK as etapas concluidas e as que nao se aplicam; nao reabra nem reexecute trabalho sem evidencia contraditoria. A existencia de etapas posteriores concluidas sugere hipoteses de registro, nao comprova a execucao de etapas anteriores.",
-    "Se a pasta ou algum artefato nao existir, registre a ausencia sem criar documentos nem presumir que a etapa foi ou nao foi executada.",
-    "Avalie a relevancia de cada pendencia real e distinga trabalho restante, falta de evidencia e atualizacao documental. Para cada achado, apresente package/etapa, evidencia com caminho e linha quando disponivel, impacto, prioridade e proximo passo recomendado. Se nao houver pendencias, informe isso sem inventar tarefas.",
-    "Indique comandos de validacao somente quando necessarios ao diagnostico e destaque decisoes que dependem do usuario.",
-    `Limite a analise a "${spec.name}" e suas dependencias diretas. Apenas analise e recomende: nao implemente, nao altere arquivos e nao encerre packages.`
+    `Revise a spec "${spec.name}" no repositorio "${root}". Status no snapshot: ${spec.status}.`,
+    `Confirme o status atual no roadmap e releia ${HARNESS_DIR}/specs/${spec.name}/ (spec, progresso, contratos e evaluations). Confira o codigo e os testes relevantes para entender o que ja foi entregue.`,
+    "Antes de implementar, valide o branch do item conforme Branches de specs e bugs em .plan-build-qa/OVERVIEW.md. Para a spec e seus packages, use MAX/feature/YYMMDD-<slug>; para um bug, use MAX/hotfix/YYMMDD-<slug>. Verifique o origin e, se faltar o branch esperado, crie-o a partir do branch atualmente em uso.",
+    "Revise os packages abertos ou em andamento e identifique o que ainda falta implementar. Considere dependencias, bloqueios e evidencias de aceite antes de agir.",
+    "Implemente o trabalho restante dos packages com contrato aprovado, na ordem das dependencias. Siga as instrucoes do repositorio, execute os sensores obrigatorios e registre o resultado no harness.",
+    "Ao terminar cada package, siga a skill estimate para registrar automaticamente horas e tokens disponiveis ou estimaveis, sem depender do fechamento nem de uma janela iniciada antes.",
+    "Preserve entregas aceitas e respeite specs canceladas, bloqueios e escopo aprovado. Informe o que concluiu e o que ficou bloqueado, com o motivo.",
+    ...(existsSync(path.join(root, HARNESS_DIR, "azure-devops.json"))
+      ? ["Consulte os work items vinculados em modo leitura conforme Contexto Azure Boards em .plan-build-qa/OVERVIEW.md."] : [])
   ].join("\n");
 }
 
 function renderDashboardHtml(dashboard) {
   const escape = escapeHtml;
+  const syncBadge = (status) => {
+    const style = status === "sincronizado" ? "verified" : status === "pendente" ? "pending" : "neutral";
+    return `<span class="badge ${style}" data-sync-status="${escape(status)}">Azure: ${escape(status)}</span>`;
+  };
   const initialSpec = Math.max(0, dashboard.specs.findIndex((spec) => spec.status === "em andamento"));
   const currentPkg = (spec) => spec.packages.find((pkg) => pkg.number === (Number(spec.progress.currentPackage) || Number(spec.currentPackage))) || null;
   const initialPackage = dashboard.specs[initialSpec] ? currentPkg(dashboard.specs[initialSpec]) : null;
@@ -3910,16 +3957,23 @@ function renderDashboardHtml(dashboard) {
   const usageCell = (usage) => usage
     ? `<span class="usage-tokens">${escape(formatUsageTokens(usage.totals.tokens?.total))} tokens</span><span class="spec-meta">${escape(formatUsageDuration(usage.totals.activeMs))} ativo${usage.totals.agents?.length ? " &middot; " + escape(usage.totals.agents.join(", ")) : ""} &middot; ${escape(formatDashboardUsageCost(usage.totals))}${usage.final ? "" : " &middot; parcial"}</span>`
     : `<span class="spec-meta">-</span>`;
+  const estimateBadge = (usage) => {
+    const estimate = usage?.estimate;
+    if (!estimate) return "";
+    const tokens = usage.tokens?.total == null && estimate.tokens != null ? `Tokens estimados: ${formatUsageTokens(estimate.tokens)}` : "";
+    const time = usage.activeMs == null && estimate.activeMs != null ? `Tempo ativo estimado: ${formatUsageDuration(estimate.activeMs)}` : "";
+    return [tokens, time].filter(Boolean).map((label) => `<span title="${escape(estimate.basis)}">${escape(label)}</span>`).join("");
+  };
   const packageUsage = (usage) => usage
     ? `<span>Tokens: ${escape(formatUsageTokens(usage.tokens?.total))} (${escape(usage.source)}${usage.agents?.length ? "; " + escape(usage.agents.join(", ")) : ""})</span><span>Tempo ativo: ${escape(formatUsageDuration(usage.activeMs))}</span><span>Custo: ${escape(formatDashboardUsageCost(usage))}${usage.pricePerMillionUsd !== null ? ` &middot; US$ ${escape(String(usage.pricePerMillionUsd))}/1M` : ""}</span>`
     : `<span>Consumo: -</span>`;
   const usageSummary = dashboard.summary.usage || {};
-  const bugRows = (dashboard.bugs || []).map((bug) => `<tr><th scope="row">${escape(bug.name)}</th><td>${usageCell(bug.usage)}</td><td>${bug.references.map((ref) => escape(ref.spec) + " / Package " + escape(ref.package)).join("<br>") || "Investigacao independente"}</td></tr>`).join("");
+  const bugRows = (dashboard.bugs || []).map((bug) => `<tr><th scope="row">${escape(bug.name)} <span class="spec-meta">${syncBadge(bug.syncStatus)}</span></th><td>${usageCell(bug.usage)}${estimateBadge(bug.usage?.packages[0])}</td><td>${bug.references.map((ref) => escape(ref.spec) + " / Package " + escape(ref.package)).join("<br>") || "Investigacao independente"}</td></tr>`).join("");
   const tableRows = dashboard.specs.map((spec, index) => {
     const flow = buildDashboardFlow(spec, currentPkg(spec));
     const attributes = `data-spec-name="${escape(spec.name.toLowerCase())}" data-spec-status="${escape(spec.status)}" data-spec-integrity="${escape(spec.integrity)}" data-spec-updated-at="${escape(spec.updatedAt || "")}" data-spec-number="${escape(String(specSequenceNumber(spec)))}"`;
-    return `<tr class="gantt-row" ${attributes}><th scope="row"><button type="button" class="spec-link" data-open-flow="${index}">${escape(spec.name.replace(/^spec-/, ""))}</button><span class="spec-meta">${escape(spec.updatedAt || "Sem data")} &middot; ${spec.materialized ? "spec materializada" : "apenas no roadmap"}</span></th><td><span class="integrity-label ${spec.integrity}" title="${escape(spec.integrityReason)}"><span class="dot"></span>${escape(spec.integrity)}</span></td><td><span class="badge neutral">${escape(spec.status)}</span></td><td class="numeric">${spec.packages.length}</td><td class="numeric">${spec.packages.filter((pkg) => pkg.evaluationExists).length}</td><td><div class="mini-pipeline" aria-label="Resumo das etapas">${flow.map((node) => `<span class="mini-step ${node.state}" title="${escape(node.title + ": " + node.label)}" aria-label="${escape(node.title + ": " + node.label)}">${flowIcon(node.state)}</span>`).join("")}</div></td><td class="usage-cell" data-spec-usage-tokens="${spec.usage?.totals.tokens?.total ?? ""}">${usageCell(spec.usage)}</td><td><button type="button" class="text-button" data-open-flow="${index}" aria-label="Ver fluxo de ${escape(spec.name)}">Ver fluxo &#8599;</button><button type="button" class="text-button analysis-link" data-analysis-prompt="${index}" aria-haspopup="dialog" aria-controls="spec-analysis-dialog" aria-label="Analisar pendencias de ${escape(spec.name)}">Analisar pendencias</button></td></tr>
-      <tr class="gantt-detail-row" ${attributes}><td colspan="8"><details class="gantt-collapse"><summary>Ver packages (${spec.packages.length})${spec.integrity !== "healthy" ? ` &middot; ${escape(spec.integrityReason)}` : ""}</summary><div class="package-list">${spec.packages.length ? spec.packages.map((pkg) => `<button type="button" class="package-chip" data-open-flow="${index}" data-open-package="${pkg.number}"><strong>Package ${pkg.number}</strong><span>Contrato: ${pkg.contractExists ? "presente" : "ausente"}</span><span>Evaluation: ${pkg.evaluationExists ? "presente" : "ausente"}</span><span>Score: ${pkg.score ?? "sem registro"}</span>${packageUsage(pkg.usage)}</button>`).join("") : `<p class="empty">Nenhum package registrado.</p>`}</div></details></td></tr>`;
+    return `<tr class="gantt-row" ${attributes}><th scope="row"><button type="button" class="spec-link" data-open-flow="${index}">${escape(spec.name.replace(/^spec-/, ""))}</button><span class="spec-meta">${escape(spec.updatedAt || "Sem data")} &middot; ${spec.materialized ? "spec materializada" : "apenas no roadmap"}</span></th><td><span class="integrity-label ${spec.integrity}" title="${escape(spec.integrityReason)}"><span class="dot"></span>${escape(spec.integrity)}</span></td><td><span class="badge neutral">${escape(spec.status)}</span> ${syncBadge(spec.syncStatus)}</td><td class="numeric">${spec.packages.length}</td><td class="numeric">${spec.packages.filter((pkg) => pkg.evaluationExists).length}</td><td><div class="mini-pipeline" aria-label="Resumo das etapas">${flow.map((node) => `<span class="mini-step ${node.state}" title="${escape(node.title + ": " + node.label)}" aria-label="${escape(node.title + ": " + node.label)}">${flowIcon(node.state)}</span>`).join("")}</div></td><td class="usage-cell" data-spec-usage-tokens="${spec.usage?.totals.tokens?.total ?? ""}">${usageCell(spec.usage)}</td><td><button type="button" class="text-button" data-open-flow="${index}" aria-label="Ver fluxo de ${escape(spec.name)}">Ver fluxo &#8599;</button><button type="button" class="text-button analysis-link" data-analysis-prompt="${index}" aria-haspopup="dialog" aria-controls="spec-analysis-dialog" aria-label="Analisar pendencias de ${escape(spec.name)}">Analisar pendencias</button></td></tr>
+      <tr class="gantt-detail-row" ${attributes}><td colspan="8"><details class="gantt-collapse"><summary>Ver packages (${spec.packages.length})${spec.integrity !== "healthy" ? ` &middot; ${escape(spec.integrityReason)}` : ""}</summary><div class="package-list">${spec.packages.length ? spec.packages.map((pkg) => `<button type="button" class="package-chip" data-open-flow="${index}" data-open-package="${pkg.number}"><strong>Package ${pkg.number}</strong>${syncBadge(pkg.syncStatus)}<span>Contrato: ${pkg.contractExists ? "presente" : "ausente"}</span><span>Evaluation: ${pkg.evaluationExists ? "presente" : "ausente"}</span><span>Score: ${pkg.score ?? "sem registro"}</span>${packageUsage(pkg.usage)}${estimateBadge(pkg.usage)}</button>`).join("") : `<p class="empty">Nenhum package registrado.</p>`}</div></details></td></tr>`;
   }).join("");
   const warningRows = dashboard.specs.filter((spec) => spec.warnings.length || spec.integrity !== "healthy").map((spec) => {
     const reasons = [...new Set([...spec.warnings, ...(spec.integrity !== "healthy" ? [spec.integrityReason] : [])])];
@@ -4588,7 +4642,12 @@ function localSkillReference(skill, content) {
     .some((wrapper) => wrapper.trim() === content.trim()) ? target : null;
 }
 
+function isRetiredRoadmapAdapter(relative) {
+  return [...ALLOWED_AGENTS].some((agent) => relative === localSkillPath(agent, "roadmap-sync"));
+}
+
 async function planLocalSkillUpdate(root, agents) {
+  const manifest = await readManifest(root);
   const definitions = new Map();
   const names = new Set();
   const order = [...agents, ...[...ALLOWED_AGENTS].filter((agent) => !agents.has(agent))];
@@ -4602,7 +4661,8 @@ async function planLocalSkillUpdate(root, agents) {
     }
     for (const entry of await readdir(absolute, { withFileTypes: true })) {
       const skill = agent === "cursor" ? entry.name.replace(/\.md$/, "") : entry.name;
-      if (ADAPTER_SKILLS.includes(skill)) continue;
+      // A managed roadmap-sync is retired by removeDeprecatedManagedFiles.
+      if (ADAPTER_SKILLS.includes(skill) || (skill === "roadmap-sync" && manifest?.files?.[localSkillPath(agent, skill)])) continue;
       if (agent === "cursor" ? !entry.isFile() || !entry.name.endsWith(".md") : !entry.isDirectory()) continue;
       const relative = localSkillPath(agent, skill);
       if (!existsSync(path.join(root, relative))) continue;
@@ -4870,7 +4930,8 @@ async function ensureDirectory(absolutePath, options = { dryRun: false }, events
   await mkdir(absolutePath, { recursive: true });
 }
 
-async function integrateAgentInstructions(root, files, options, events) {
+async function integrateAgentInstructions(root, files, options, events, existingOnly = false) {
+  const syncRule = "Com Azure Boards configurado em `.plan-build-qa/azure-devops.json`, ao criar ou alterar uma spec, seu progresso ou sua linha no roadmap, execute `pbq azure-links pending <spec-id>` antes de concluir a edicao. Para contratos ou bugs alterados, use a chave `<spec-id>/package-N` ou `<bug-id>`. O de-para registra a pendencia e preserva o ID. Use backlog-sync para mesclar a revisao no work item vinculado.";
   const section = `${MARKER_START}
 ## Harness Engineering
 
@@ -4883,12 +4944,16 @@ Para mudancas medias ou grandes:
 4. registrar resultado em \`progress.md\` e \`evaluations/package-N.md\`
 
 Mudancas pequenas podem usar contrato inline, desde que respeitem \`${HARNESS_DIR}/constitution/\` e os sensores aplicaveis.
+
+${syncRule}
 ${MARKER_END}
 `;
 
   const targets = new Set(files);
-  targets.add("AGENTS.md");
-  targets.add("CLAUDE.md");
+  if (!existingOnly) {
+    targets.add("AGENTS.md");
+    targets.add("CLAUDE.md");
+  }
 
   for (const relativePath of [...targets].sort()) {
     const absolutePath = path.join(root, relativePath);
@@ -4905,6 +4970,15 @@ ${MARKER_END}
     const current = await readFile(absolutePath, "utf8").catch(() => null);
     if (current === null) continue;
     if (current.includes(MARKER_START)) {
+      const end = current.indexOf(MARKER_END, current.indexOf(MARKER_START) + MARKER_START.length);
+      if (!current.includes(syncRule)) {
+        const newline = current.includes("\r\n") ? "\r\n" : "\n";
+        const next = end < 0 ? current + newline + syncRule + newline
+          : current.slice(0, end) + newline + syncRule + newline + current.slice(end);
+        if (!options.dryRun) await writeFile(absolutePath, next, "utf8");
+        events.push({ type: existingOnly ? "update" : options.dryRun ? "would-append" : "append", path: relativePath });
+        continue;
+      }
       events.push({ type: "skip", path: relativePath, reason: "marker exists" });
       continue;
     }
@@ -5352,3 +5426,8 @@ function escapeShellString(value) {
 
 // Keep import.meta.url referenced so npm pack keeps this file as an executable entry point.
 fileURLToPath(import.meta.url);
+
+main().catch((error) => {
+  console.error(`[pbq] ${error.message}`);
+  process.exitCode = 1;
+});

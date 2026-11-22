@@ -5,12 +5,16 @@ description: Implement a Plan Build QA package against an approved contract and 
 
 # Implement
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to implement a package, continue implementation, or make code changes under an existing spec/contract.
 
 > **Blocking rule**
 > **NEVER** implement outside the approved contract. **STOP** if the contract is ambiguous, too broad, or missing required sensors.
 
 `implement` is stage 3 of the pipeline (`1. spec` -> `2. contract (validacao)` -> `3. implement` -> `4. test/qa` -> `5. roadmap`). It produces code only; it does NOT run sensors. Verification is delegated to the `test` skill (stage 4), which runs as a fresh-context subagent so the verifier stays independent of the implementer.
+
+After implementation and validation of each package, follow the installed `estimate` skill for this package before reporting completion. Apply it regardless of how QA is executed.
 
 Workflow:
 

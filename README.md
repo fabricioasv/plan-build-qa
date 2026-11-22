@@ -59,6 +59,59 @@ Para Claude Code, o init tambem cria adaptadores em `.claude/skills/spec/SKILL.m
 
 Para Codex, o init cria as mesmas skills repo-scoped em `.agents/skills/`. A documentacao atual do Codex indica que `AGENTS.md` e o arquivo de regras do repo, enquanto `.agents/skills` e o local de discovery das skills do Codex.
 
+## Azure Boards
+
+Instale o MCP para os agentes selecionados. Use Node.js 20 ou superior e disponibilize `npx` no PATH do cliente.
+
+```powershell
+pbq init . --agents 'claude,codex,cursor' --mcp azure-devops
+```
+
+Em um repositorio ja instalado, use `pbq update` com as mesmas opcoes. Na primeira execucao, se faltar `.plan-build-qa/azure-devops.json`, o PBQ cria um modelo e encerra com erro indicando o que preencher. Edite o arquivo e repita o comando. `--dry-run` valida sem gravar. Exemplo para Scrum:
+
+```json
+{
+  "organization": "contoso",
+  "project": "Produto Digital",
+  "authentication": "pat",
+  "specType": "Feature",
+  "packageType": "Product Backlog Item",
+  "bugType": "Bug"
+}
+```
+
+Para Agile, configure `packageType` como `User Story`. Cada package materializado e filho da spec no board. Para processos personalizados, use os nomes dos tipos habilitados no projeto. O PBQ indica todos os campos obrigatorios ausentes. Em upgrades da primeira versao da integracao, acrescente `packageType` ao JSON existente, preservando `sourceId`. [Tipos e hierarquia do Azure Boards](https://learn.microsoft.com/en-us/azure/devops/boards/work-items/about-work-items?view=azure-devops)
+
+O padrao e PAT. Crie um PAT com acesso de leitura e escrita a Work Items no projeto. No PowerShell, leia o token sem eco nem historico e inicie o agente a partir dessa sessao:
+
+```powershell
+$credencial = Get-Credential -UserName pbq -Message 'Cole o PAT como senha'
+$env:ADO_MCP_AUTH_TOKEN = $credencial.GetNetworkCredential().Password
+```
+
+Para entrar pelo navegador, acrescente `--ado-auth interactive` ao init ou update. Reabra o agente no projeto, confie no repositorio e habilite o servidor `pbq-azure-devops` se o cliente solicitar. O servidor oficial e obtido via npx na primeira inicializacao. [Autenticacao do servidor Azure DevOps](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md#authentication)
+
+Use `/backlog-sync` (no Codex, `$backlog-sync`) com exatamente um escopo. `--date YYMMDD` inclui IDs a partir do dia informado e `--all` inclui todo o backlog elegivel, inclusive IDs legados. Packages seguem a data da spec. Para selecionar itens exatos, use `/backlog-sync --apply --id <id1> <id2>`.
+
+| Acao | Invocacao |
+| --- | --- |
+| Prever publicacao de specs, packages e bugs | `/backlog-sync --date 261118` |
+| Publicar | `/backlog-sync --apply --date 261118` |
+| Prever arquivamento de itens obsoletos | `/backlog-sync --all --archive` |
+| Arquivar itens confirmados individualmente | `/backlog-sync --apply --all --archive` |
+
+Para limitar a operacao, informe o ID da spec, do bug ou `<spec-id>/package-N`. Para sincronizar estados do Azure, revise os mapas gerados, como `"packageStates": {"concluido": "Done"}`, `specStates` e `bugStates`. Use estados existentes no processo.
+
+Versione `.plan-build-qa/azure-devops.json` e `.plan-build-qa/azure-links.json`. O segundo e o de-para entre chaves locais e IDs confirmados, separado por organizacao, projeto e identidade do repositorio. O sync tambem reconhece as tags de itens publicados pela versao anterior. Os demais comandos de agente consultam os itens relevantes em modo leitura para complementar specs e contratos locais. Se o MCP estiver indisponivel, indicam a limitacao e seguem com os arquivos locais.
+
+Ao criar ou editar uma spec com o Azure configurado, os agentes executam `pbq azure-links pending <spec-id>`. Se voce editar manualmente, use o mesmo comando para gravar a pendencia. `pbq azure-links list` e a previa do backlog tambem detectam mudancas nos arquivos por revisao. O ID do work item permanece no de-para. No proximo apply, campos alterados apenas no Azure sao preservados e alteracoes locais sao mescladas no mesmo ID. Uma divergencia no mesmo campo fica pendente ate resolucao.
+
+Para enviar consumo dos packages ao Azure Boards, configure `packageHoursField` e `packageTokensField` com os nomes de refer?ncia dos campos num?ricos, como `Custom.HorasIA` e `Custom.TokensIA`. Deixe vazio para omitir a m?trica. O sync prioriza o tempo ativo e os tokens registrados pelo PBQ. Para packages executados sem medi??o, a pr?via indica uma estimativa quando houver evid?ncia de trabalho compar?vel com IA.
+
+## Pull request no Azure Repos
+
+Use `/pull-request <branch-destino>` no agente ou `$pull-request <branch-destino>` no Codex. O comando usa o branch atual e vincula as specs e os bugs relacionados pelos IDs do de-para. O branch de origem precisa estar publicado. Se faltar um vinculo sincronizado, o comando informa a pendencia antes de abrir o PR. Uma nova execucao reaproveita o PR ativo para o mesmo par de branches e completa os vinculos ausentes.
+
 ## O Que O Init Cria
 
 ```text
@@ -211,7 +264,7 @@ Skills instaladas conforme os agentes escolhidos em `--agents` (ver `Uso Local`)
 - `analyze`: validar coerencia minima entre artefatos do harness
 - `bug`: registrar e investigar bugs (sem corrigir)
 - `retro`: 4o estagio do fluxo de desenvolvimento (`spec` -> `implement` -> `test` -> `retro`) — revisa o historico do harness e recomenda revisar/incrementar/excluir regras, sensores ou templates, sem aplicar a mudanca sozinha
-- `backlog-sync`: utilitario opcional (nao e estagio obrigatorio de nenhum fluxo) — arquiva specs `planejado` nunca iniciadas e bugs irrelevantes para um tracker externo plugavel via MCP (Azure DevOps, Jira, etc.), so de saida, sem criar trabalho novo nem sincronizar status continuamente
+- `backlog-sync`: previa, publicacao e arquivamento de backlog via MCP, com de-para local.
 
 ## Painel De Execucao
 

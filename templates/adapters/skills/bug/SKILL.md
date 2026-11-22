@@ -5,12 +5,16 @@ description: Register and investigate observed bugs using Plan Build QA bug reco
 
 # Bug
 
+When loading task context, follow **Contexto Azure Boards** in `.plan-build-qa/OVERVIEW.md` if `.plan-build-qa/azure-devops.json` exists. Read the relevant work items through MCP alongside the local records. Without Azure configuration, use the existing local workflow.
+
 Use this skill when the user asks to investigate an error, create or update a bug record, or run `/bug`.
 
 Canonical bug records live under `.plan-build-qa/bugs/`.
 
 > **Blocking rule**
 > **NEVER** implement a fix, apply patches, run final validation, offer to open a spec/package, or ask whether to continue into `/implement` or `/test` from `/bug`. Record investigation, note the recommended handoff, and stop.
+
+Before creating or editing the bug record, determine its date and name and ensure the working branch is `MAX/hotfix/YYMMDD-<slug>`. Use the date and slug from the item ID, excluding its short hexadecimal ID. Follow **Branches de specs e bugs** in `.plan-build-qa/OVERVIEW.md` to check origin and create a missing branch from the branch that is currently checked out. For read-only inspection, report branch findings without switching.
 
 Workflow:
 
