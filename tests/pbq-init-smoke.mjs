@@ -246,6 +246,7 @@ Reverter fixture.
     ".claude/skills/bug/SKILL.md",
     ".claude/skills/retro/SKILL.md",
     ".claude/skills/backlog-sync/SKILL.md",
+    ".claude/skills/create-skill-pbq/SKILL.md",
     ".agents/skills/spec/SKILL.md",
     ".agents/skills/sensor/SKILL.md",
     ".agents/skills/roadmap/SKILL.md",
@@ -255,7 +256,8 @@ Reverter fixture.
     ".agents/skills/analyze/SKILL.md",
     ".agents/skills/bug/SKILL.md",
     ".agents/skills/retro/SKILL.md",
-    ".agents/skills/backlog-sync/SKILL.md"
+    ".agents/skills/backlog-sync/SKILL.md",
+    ".agents/skills/create-skill-pbq/SKILL.md"
   ];
 
   for (const file of required) {
@@ -2186,6 +2188,97 @@ Nenhum.
       } finally {
         await rm(priorityRoot, { recursive: true, force: true });
       }
+    }
+  }
+
+  // Custom project skills: pbq skill create/sync keep the primary/reference layout.
+  {
+    const adapterSkills = JSON.parse((await readFile(cli, "utf8")).match(/const ADAPTER_SKILLS = (\[[^\]]*\]);/)[1]);
+    assert.ok(adapterSkills.includes("create-skill-pbq"), "create-skill-pbq is a PBQ skill");
+    assert.deepEqual(adapterSkills.filter((skill) => skill.endsWith("-custom")), [], "-custom namespace is reserved for projects");
+    const skillCases = [
+      { selection: "codex,claude", primary: ".agents/skills/report-custom/SKILL.md", references: [".claude/skills/report-custom/SKILL.md"] },
+      { selection: "cursor,codex", primary: ".cursor/commands/report-custom.md", references: [".agents/skills/report-custom/SKILL.md"] }
+    ];
+    for (const { selection, primary, references } of skillCases) {
+      const customRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-skill-"));
+      try {
+        const setup = spawnSync(process.execPath, [cli, "init", customRoot, "--agents", selection], { encoding: "utf8" });
+        assert.equal(setup.status, 0, setup.stderr || setup.stdout);
+        for (const agentPath of [primary.replace("report-custom", "create-skill-pbq"), ...references.map((r) => r.replace("report-custom", "create-skill-pbq"))]) {
+          assert.ok(existsSync(path.join(customRoot, agentPath)), `create-skill-pbq installed: ${agentPath}`);
+        }
+        const skill = (...extra) => spawnSync(process.execPath, [cli, "skill", ...extra, "--path", customRoot], { encoding: "utf8" });
+        const all = [primary, ...references];
+        const description = "Gera relatorio: semanal #1";
+        const dry = skill("create", "report-custom", "--description", description, "--dry-run");
+        assert.equal(dry.status, 0, dry.stderr);
+        assert.match(dry.stdout, new RegExp(primary.replace(/[.]/g, "\\.")));
+        for (const relative of all) assert.equal(existsSync(path.join(customRoot, relative)), false, "dry-run writes nothing");
+        for (const [args, label] of [
+          [["create", "report", "--description", "x"], "missing -custom suffix"],
+          [["create", "Report-Custom", "--description", "x"], "uppercase name"],
+          [["create", "report--custom", "--description", "x"], "invalid kebab-case"],
+          [["create", "report-custom"], "missing description"],
+          [["create", "report-custom", "--description", "a\nb"], "multiline description"]
+        ]) {
+          const rejected = skill(...args);
+          assert.notEqual(rejected.status, 0, label);
+          for (const relative of all) assert.equal(existsSync(path.join(customRoot, relative)), false, `${label} writes nothing`);
+        }
+        const created = skill("create", "report-custom", "--description", description);
+        assert.equal(created.status, 0, created.stderr || created.stdout);
+        const primaryContent = await readFile(path.join(customRoot, primary), "utf8");
+        assert.match(primaryContent, /^---\nname: report-custom\ndescription: "Gera relatorio: semanal #1"\n---\n/, "quoted YAML description");
+        assert.match(primaryContent, /## Fluxo/);
+        for (const relative of references) {
+          const reference = await readFile(path.join(customRoot, relative), "utf8");
+          assert.ok(reference.includes(`Execute a skill \`report-custom\` deste projeto conforme \`${primary}\`.`), "reference points to primary");
+          assert.ok(!reference.includes("## Fluxo"), "reference carries no body");
+        }
+        const duplicate = skill("create", "report-custom", "--description", "other");
+        assert.notEqual(duplicate.status, 0, "existing skill is rejected");
+        assert.equal(await readFile(path.join(customRoot, primary), "utf8"), primaryContent, "existing skill untouched");
+        // Update keeps treating the wrappers as references, not divergent copies.
+        const update = spawnSync(process.execPath, [cli, "update", customRoot, "--agents", selection], { encoding: "utf8" });
+        assert.equal(update.status, 0, update.stderr || update.stdout);
+        assert.equal(await readFile(path.join(customRoot, primary), "utf8"), primaryContent, "update preserves custom primary");
+        await writeFile(path.join(customRoot, primary), primaryContent.replace(/^description: .*$/m, "description: Novo texto"));
+        const synced = skill("sync");
+        assert.equal(synced.status, 0, synced.stderr || synced.stdout);
+        for (const relative of references) {
+          if (relative.startsWith(".cursor/")) continue;
+          assert.match(await readFile(path.join(customRoot, relative), "utf8"), /description: Novo texto/, "sync refreshes reference frontmatter");
+        }
+        const mtimes = await Promise.all(all.map(async (relative) => (await stat(path.join(customRoot, relative))).mtimeMs));
+        const resynced = skill("sync");
+        assert.equal(resynced.status, 0, resynced.stderr);
+        assert.doesNotMatch(resynced.stdout, /atualizado|criado/, "second sync changes nothing");
+        assert.deepEqual(await Promise.all(all.map(async (relative) => (await stat(path.join(customRoot, relative))).mtimeMs)), mtimes);
+      } finally {
+        await rm(customRoot, { recursive: true, force: true });
+      }
+    }
+    const noAgentsRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-noagents-"));
+    try {
+      const setup = spawnSync(process.execPath, [cli, "init", noAgentsRoot, "--no-agent-integration"], { encoding: "utf8" });
+      assert.equal(setup.status, 0, setup.stderr || setup.stdout);
+      const manifestFile = path.join(noAgentsRoot, ".plan-build-qa/manifest.json");
+      const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+      delete manifest.agents;
+      await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+      const rejected = spawnSync(process.execPath, [cli, "skill", "create", "report-custom", "--description", "x", "--path", noAgentsRoot], { encoding: "utf8" });
+      assert.notEqual(rejected.status, 0, "manifest without agents is rejected");
+      assert.match(rejected.stderr + rejected.stdout, /pbq update/);
+      manifest.agents = ["codex"];
+      await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+      const reservedWord = spawnSync(process.execPath, [cli, "skill", "create", "flag-custom", "--description", "true", "--path", noAgentsRoot], { encoding: "utf8" });
+      assert.equal(reservedWord.status, 0, reservedWord.stderr || reservedWord.stdout);
+      assert.match(await readFile(path.join(noAgentsRoot, ".agents/skills/flag-custom/SKILL.md"), "utf8"), /^description: "true"$/m, "YAML literals stay strings");
+      await rm(path.join(noAgentsRoot, ".agents"), { recursive: true, force: true });
+      for (const directory of [".claude", ".agents", ".cursor"]) assert.equal(existsSync(path.join(noAgentsRoot, directory)), false);
+    } finally {
+      await rm(noAgentsRoot, { recursive: true, force: true });
     }
   }
 

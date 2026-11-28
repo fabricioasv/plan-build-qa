@@ -126,6 +126,12 @@
     },
     ".claude/skills/pull-request/SKILL.md": {
       "sha256": "f37d2a66951aa4b17be71aa84d85c7868ca80651965095a10e838c54dd747cba"
+    },
+    ".agents/skills/create-skill-pbq/SKILL.md": {
+      "sha256": "e78a96849b9ab2958cbc9caea9f1c6b62f9c656e31fd88e4f1bdf493a7d9f708"
+    },
+    ".claude/skills/create-skill-pbq/SKILL.md": {
+      "sha256": "a3c657474f7716c8445c93652bd55d40801e5040699e68f59715395584549e8f"
     }
   },
   "agents": [

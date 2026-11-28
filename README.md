@@ -267,6 +267,19 @@ Skills instaladas conforme os agentes escolhidos em `--agents` (ver `Uso Local`)
 - `bug`: registrar e investigar bugs (sem corrigir)
 - `retro`: 4o estagio do fluxo de desenvolvimento (`spec` -> `implement` -> `test` -> `retro`) — revisa o historico do harness e recomenda revisar/incrementar/excluir regras, sensores ou templates, sem aplicar a mudanca sozinha
 - `backlog-sync`: previa, publicacao e arquivamento de backlog via MCP, com de-para local.
+- `create-skill-pbq`: cria uma skill do projeto com sufixo `-custom` (ver `Skills Custom`).
+
+### Skills Custom
+
+Skills proprias do projeto usam o sufixo `-custom` (ex.: `intent-sgn-custom`). O PBQ nunca distribui skill com esse sufixo, entao `pbq update` nao sobrescreve nem colide com elas. No agente, use `/create-skill-pbq <objetivo>` (no Codex, `$create-skill-pbq`). A skill define nome, descricao e fluxo e grava os arquivos pelo CLI:
+
+```powershell
+pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs." --dry-run
+pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
+pbq skill sync
+```
+
+O primeiro agente do manifest (ordem de `--agents`) recebe o conteudo integral e os demais uma referencia direta a ele. Edite apenas o arquivo principal. Ao alterar o frontmatter, rode `pbq skill sync` para atualizar as referencias. `pbq update` mantem o mesmo arranjo.
 
 ## Painel De Execucao
 

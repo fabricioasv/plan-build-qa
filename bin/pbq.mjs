@@ -19,7 +19,9 @@ const HARNESS_DIR = ".plan-build-qa";
 const DASHBOARD_TOKEN_PRICE_HISTORY = [
   { effectiveFrom: "2026-01-01", usdPerToken: null }
 ];
-const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request", "intent"];
+const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request", "intent", "create-skill-pbq"];
+// Project skills use this suffix; PBQ never ships a skill ending in it.
+const CUSTOM_SKILL_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-custom$/;
 const PBQ_TEMPLATE_VERSION = 2;
 const ALLOWED_SPEC_STATUS = new Set(["planejado", "em andamento", "bloqueado", "concluido", "cancelado"]);
 const ALLOWED_AGENTS = new Set(["claude", "codex", "cursor"]);
@@ -70,6 +72,11 @@ async function main() {
 
   if (command === "sensor") {
     await runSensorCommand(args);
+    return;
+  }
+
+  if (command === "skill") {
+    await runSkillCommand(args);
     return;
   }
 
@@ -959,6 +966,26 @@ Exemplos:
   pbq sensor add . --name lint --on commit,close --command "npm run lint"
   pbq sensor add --from-catalog sonar-dotnet .`,
 
+    skill: `pbq skill create <nome>-custom --description "<texto>" [--path <dir>] [--dry-run]
+pbq skill sync [--path <dir>] [--dry-run]
+
+Skills custom do projeto. Usa a ordem de agentes de .plan-build-qa/manifest.json:
+o primeiro recebe o conteudo integral e os demais uma referencia direta a ele.
+
+  create   cria a skill <nome>-custom (kebab-case minusculo) no agente principal e as
+           referencias nos demais. Falha se a skill ja existir em algum agente.
+  sync     reaplica a padronizacao de skills locais (como pbq update) sem atualizar o
+           harness. Rode apos alterar o frontmatter da skill principal.
+  --description <texto>  obrigatorio no create; uma linha, usada pelos agentes para acionar a skill
+  --path <dir>           raiz do repositorio (padrao: .)
+  --dry-run              mostra o que seria criado/alterado
+
+No agente, use /create-skill-pbq (no Codex, $create-skill-pbq) para desenhar a skill.
+
+Exemplos:
+  pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
+  pbq skill sync`,
+
     analyze: `pbq analyze [path] [--strict]
 
 Valida, em modo somente leitura, a coerencia minima entre roadmap, specs, progress, contracts e evaluations quando houver package fechado.
@@ -1131,6 +1158,7 @@ Comandos:
   init       cria a configuracao inicial do harness
   update     atualiza templates/skills sem sobrescrever customizacoes
   sensor     adiciona ou lista sensores computacionais
+  skill      cria ou sincroniza skills custom do projeto (<nome>-custom)
   analyze    valida coerencia minima entre artefatos do harness
   contract   valida mecanicamente contratos de package
   usage      registra tempo e tokens de packages e bugs sem executar sensores
@@ -1146,6 +1174,7 @@ Ajuda por comando:
   pbq help init
   pbq help update
   pbq help sensor
+  pbq help skill
   pbq help analyze
   pbq help contract
   pbq help package
@@ -1164,6 +1193,8 @@ Exemplos:
     Para importar uma Feature ou Bug: /intent <work-item-id> (no Codex, $intent).
   No agente: /pull-request <branch-destino> para abrir um PR no Azure Repos.
   pbq sensor list .
+  pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
+    No agente: /create-skill-pbq <objetivo> (no Codex, $create-skill-pbq).
   pbq analyze .
   pbq contract check . --spec spec-001-exemplo --package 1
   pbq package close . --spec spec-001-exemplo --package 1
@@ -4735,7 +4766,12 @@ async function planLocalSkillUpdate(root, agents) {
       planned[target] = content;
     }
   }
-  for (const relative of Object.keys(planned)) {
+  await assertNoSymlinkDestinations(root, Object.keys(planned));
+  return planned;
+}
+
+async function assertNoSymlinkDestinations(root, relatives) {
+  for (const relative of relatives) {
     let current = path.join(root, relative);
     while (current !== root) {
       if (existsSync(current) && (await lstat(current)).isSymbolicLink()) {
@@ -4744,7 +4780,94 @@ async function planLocalSkillUpdate(root, agents) {
       current = path.dirname(current);
     }
   }
-  return planned;
+}
+
+const SKILL_USAGE = 'Uso: pbq skill create <nome>-custom --description "<texto>" [--path <dir>] [--dry-run] | pbq skill sync [--path <dir>] [--dry-run]';
+
+function parseSkillArgs(args) {
+  const options = { targetPath: ".", dryRun: false, name: null, description: null };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--description") options.description = readOptionValue(args, ++index, "--description");
+    else if (arg === "--path") options.targetPath = readOptionValue(args, ++index, "--path");
+    else if (arg.startsWith("--")) throw new Error(`Opcao desconhecida: ${arg}`);
+    else if (options.name === null) options.name = arg;
+    else throw new Error(`Argumento inesperado: ${arg}. ${SKILL_USAGE}`);
+  }
+  return options;
+}
+
+async function readManifestAgents(root) {
+  const agents = (await readManifest(root))?.agents;
+  if (!Array.isArray(agents) || agents.length === 0 || agents.some((agent) => !ALLOWED_AGENTS.has(agent))) {
+    throw new Error("Manifest sem agentes validos. Execute pbq update . --agents <claude,codex,cursor> primeiro.");
+  }
+  return new Set(agents);
+}
+
+// Plain YAML when safe; otherwise a JSON string, which is a valid double-quoted YAML scalar.
+function yamlScalar(value) {
+  const reserved = /^(?:true|false|yes|no|on|off|null|[0-9][0-9._eE+-]*)$/i.test(value);
+  return !reserved && /^[A-Za-z0-9][A-Za-z0-9 .,;()/_+-]*$/.test(value) && !value.endsWith(" ") ? value : JSON.stringify(value);
+}
+
+function customSkillContent(name, description) {
+  return [
+    "---", `name: ${name}`, `description: ${yamlScalar(description)}`, "---", "",
+    `# ${name}`, "",
+    "<!-- Conteudo integral desta skill. As copias dos demais agentes sao referencias geradas por pbq skill; edite apenas este arquivo e rode pbq skill sync se alterar o frontmatter. -->", "",
+    "## Quando usar", "", "TODO: descreva o gatilho e as entradas esperadas.", "",
+    "## Fluxo", "", "1. TODO", "",
+    "## Saida", "", "TODO: descreva o resultado reportado ao usuario.", ""
+  ].join("\n");
+}
+
+async function runSkillCommand(args) {
+  const action = args.shift();
+  if (action !== "create" && action !== "sync") throw new Error(SKILL_USAGE);
+  const options = parseSkillArgs(args);
+  const root = path.resolve(options.targetPath);
+  let planned;
+  if (action === "create") {
+    const { name, description } = options;
+    if (!name) throw new Error(SKILL_USAGE);
+    if (!CUSTOM_SKILL_RE.test(name)) {
+      throw new Error(`Nome invalido: ${name}. Use kebab-case minusculo terminado em -custom (ex.: intent-sgn-custom).`);
+    }
+    if (!description || !description.trim() || /[\r\n]/.test(description)) {
+      throw new Error("Informe --description com uma unica linha nao vazia.");
+    }
+    const agents = await readManifestAgents(root);
+    for (const agent of ALLOWED_AGENTS) {
+      const relative = localSkillPath(agent, name);
+      const existing = agent === "cursor" ? relative : path.posix.dirname(relative);
+      if (existsSync(path.join(root, existing))) {
+        throw new Error(`Skill ja existe: ${existing}. Edite a skill principal e rode pbq skill sync.`);
+      }
+    }
+    const primary = [...agents][0];
+    const destination = localSkillPath(primary, name);
+    const content = customSkillContent(name, description.trim());
+    planned = {};
+    for (const agent of agents) {
+      planned[localSkillPath(agent, name)] = agent === primary ? content
+        : agent === "cursor" ? cursorCommandContent(name, destination)
+          : skillReferenceContent(name, destination, content);
+    }
+    await assertNoSymlinkDestinations(root, Object.keys(planned));
+    console.log(`[pbq] Skill principal (${primary}): ${destination}`);
+  } else {
+    if (options.name || options.description) throw new Error(SKILL_USAGE);
+    planned = await planLocalSkillUpdate(root, await readManifestAgents(root));
+  }
+  const events = [];
+  for (const [relative, content] of Object.entries(planned)) {
+    await updateManagedFile(root, relative, content, options, events);
+  }
+  const labels = { ok: "sem alteracao", create: options.dryRun ? "criaria" : "criado", update: options.dryRun ? "atualizaria" : "atualizado" };
+  for (const event of events) console.log(`[pbq] ${labels[event.type]}: ${event.path}`);
+  if (events.length === 0) console.log("[pbq] Nenhuma skill local para sincronizar.");
 }
 
 async function adapterSkillEntries(agents) {
