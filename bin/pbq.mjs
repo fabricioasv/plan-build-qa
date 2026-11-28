@@ -4733,8 +4733,9 @@ async function planLocalSkillUpdate(root, agents) {
   };
   for (const skill of [...names].sort()) {
     const candidates = order.map((agent) => definitions.get(localSkillPath(agent, skill))).filter(Boolean);
-    // Skills belonging exclusively to unselected agents remain untouched.
-    if (!candidates.some((entry) => agents.has(entry.agent))) continue;
+    // Ordinary skills belonging exclusively to unselected agents remain untouched.
+    // A -custom skill is never dropped: an unselected copy seeds the selected agents.
+    if (!candidates.some((entry) => agents.has(entry.agent)) && !CUSTOM_SKILL_RE.test(skill)) continue;
     const resolve = (entry, seen = new Set()) => {
       if (seen.has(entry.relative)) throw new Error(`Skills: referencia circular: ${entry.relative}`);
       seen.add(entry.relative);
@@ -4749,9 +4750,12 @@ async function planLocalSkillUpdate(root, agents) {
     const source = resolve(candidates[0]);
     const primary = [...agents][0];
     const destination = localSkillPath(primary, skill);
-    const resources = await readResources(path.dirname(path.join(root, source.relative)), "", source.agent === "cursor" ? skill : null);
-    if (primary === "cursor" && Object.keys(resources).some((relative) => !relative.startsWith(`${skill}/`))) {
-      throw new Error(`Skills: recursos Cursor devem estar sob ${skill}/ antes de trocar o principal: ${source.relative}`);
+    // Resources keep their relative paths, so <skill>/... links work in every layout.
+    // A Cursor primary cannot hold loose files in .cursor/commands, so those move under <skill>/.
+    const sourceResources = await readResources(path.dirname(path.join(root, source.relative)), "", source.agent === "cursor" ? skill : null);
+    const resources = {};
+    for (const [relative, content] of Object.entries(sourceResources)) {
+      resources[primary === "cursor" && !relative.startsWith(`${skill}/`) ? `${skill}/${relative}` : relative] = content;
     }
     for (const agent of agents) {
       planned[localSkillPath(agent, skill)] = agent === primary ? source.content

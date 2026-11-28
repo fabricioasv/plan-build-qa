@@ -279,7 +279,9 @@ pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ s
 pbq skill sync
 ```
 
-O primeiro agente do manifest (ordem de `--agents`) recebe o conteudo integral e os demais uma referencia direta a ele. Edite apenas o arquivo principal. Ao alterar o frontmatter, rode `pbq skill sync` para atualizar as referencias. `pbq update` mantem o mesmo arranjo.
+O primeiro agente do manifest (ordem de `--agents`) recebe o conteudo integral e os demais uma referencia direta a ele. Edite apenas o arquivo principal. Ao alterar o frontmatter, rode `pbq skill sync` para atualizar as referencias. `pbq update` mantem o mesmo arranjo e pode ajustar uma skill `-custom` (referencias, novo agente principal, copias para agentes recem-selecionados), mas nunca exclui seus arquivos. Guarde recursos auxiliares numa pasta `<nome>/` ao lado do arquivo principal e referencie-os como `<nome>/<arquivo>`, para que os links funcionem em qualquer agente.
+
+Se a skill depender de um MCP proprio, registre o servidor na configuracao de cada agente (`.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json`) como entrada separada. O `pbq update` so gerencia a entrada `pbq-azure-devops` e preserva os demais servidores.
 
 ## Painel De Execucao
 

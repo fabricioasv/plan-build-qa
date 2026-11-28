@@ -2282,6 +2282,82 @@ Nenhum.
     }
   }
 
+  // pbq update may adjust a -custom skill but never deletes it or drops it from a selected agent.
+  {
+    const agentSkillPath = (agent, skill) => agent === "cursor" ? `.cursor/commands/${skill}.md`
+      : `${agent === "claude" ? ".claude" : ".agents"}/skills/${skill}/SKILL.md`;
+    const wrapperFor = (skill, target) => `Execute a skill \`${skill}\` deste projeto conforme \`${target}\`.`;
+    const listCustom = async (base) => {
+      const found = [];
+      const walk = async (relative) => {
+        const absolute = path.join(base, relative);
+        if (!existsSync(absolute)) return;
+        for (const entry of await readdir(absolute, { withFileTypes: true })) {
+          const child = path.posix.join(relative, entry.name);
+          if (entry.isDirectory()) await walk(child);
+          else if (child.includes("-custom")) found.push(child);
+        }
+      };
+      for (const directory of [".claude/skills", ".agents/skills", ".cursor/commands"]) await walk(directory);
+      return found.sort();
+    };
+    const keepRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-keep-"));
+    try {
+      const init = spawnSync(process.execPath, [cli, "init", keepRoot, "--agents", "codex,claude"], { encoding: "utf8" });
+      assert.equal(init.status, 0, init.stderr || init.stdout);
+      const created = spawnSync(process.execPath, [cli, "skill", "create", "sgn-custom", "--description", "SGN flow", "--path", keepRoot], { encoding: "utf8" });
+      assert.equal(created.status, 0, created.stderr || created.stdout);
+      const codexBody = path.join(keepRoot, ".agents/skills/sgn-custom/SKILL.md");
+      await writeFile(codexBody, (await readFile(codexBody, "utf8")).replace("1. TODO", "1. Meu fluxo SGN"));
+      await mkdir(path.join(keepRoot, ".agents/skills/sgn-custom/scripts"), { recursive: true });
+      await writeFile(path.join(keepRoot, ".agents/skills/sgn-custom/scripts/x.sh"), "echo sgn\n");
+      for (const selection of ["claude,codex", "claude", "cursor", "codex,claude,cursor", "codex,claude"]) {
+        const before = await listCustom(keepRoot);
+        const beforeAgents = selection === "cursor" ? {
+          agents: await readFile(codexBody, "utf8"),
+          claude: await readFile(path.join(keepRoot, ".claude/skills/sgn-custom/SKILL.md"), "utf8")
+        } : null;
+        const update = spawnSync(process.execPath, [cli, "update", keepRoot, "--agents", selection, "--force"], { encoding: "utf8" });
+        assert.equal(update.status, 0, `${selection}: ${update.stderr || update.stdout}`);
+        const after = await listCustom(keepRoot);
+        for (const relative of before) assert.ok(after.includes(relative), `${selection}: ${relative} must not be deleted`);
+        const agents = selection.split(",");
+        const primaryPath = agentSkillPath(agents[0], "sgn-custom");
+        assert.match(await readFile(path.join(keepRoot, primaryPath), "utf8"), /1\. Meu fluxo SGN/, `${selection}: primary keeps the body`);
+        for (const agent of agents.slice(1)) {
+          const reference = await readFile(path.join(keepRoot, agentSkillPath(agent, "sgn-custom")), "utf8");
+          assert.ok(reference.includes(wrapperFor("sgn-custom", primaryPath)), `${selection}: ${agent} references the primary`);
+        }
+        if (beforeAgents) {
+          assert.equal(await readFile(path.join(keepRoot, ".cursor/commands/sgn-custom/scripts/x.sh"), "utf8"), "echo sgn\n", "resource follows the Cursor primary");
+          assert.equal(await readFile(codexBody, "utf8"), beforeAgents.agents, "unselected codex copy untouched");
+          assert.equal(await readFile(path.join(keepRoot, ".claude/skills/sgn-custom/SKILL.md"), "utf8"), beforeAgents.claude, "unselected claude copy untouched");
+        }
+      }
+    } finally {
+      await rm(keepRoot, { recursive: true, force: true });
+    }
+    // Reverse layout: a Cursor-only custom skill seeds a codex primary, keeping the cur-custom/ resource path.
+    const reverseRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-reverse-"));
+    try {
+      const init = spawnSync(process.execPath, [cli, "init", reverseRoot, "--agents", "cursor"], { encoding: "utf8" });
+      assert.equal(init.status, 0, init.stderr || init.stdout);
+      const created = spawnSync(process.execPath, [cli, "skill", "create", "cur-custom", "--description", "Cursor flow", "--path", reverseRoot], { encoding: "utf8" });
+      assert.equal(created.status, 0, created.stderr || created.stdout);
+      await mkdir(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts"), { recursive: true });
+      await writeFile(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts/y.sh"), "echo cur\n");
+      const cursorBody = await readFile(path.join(reverseRoot, ".cursor/commands/cur-custom.md"), "utf8");
+      const update = spawnSync(process.execPath, [cli, "update", reverseRoot, "--agents", "codex", "--force"], { encoding: "utf8" });
+      assert.equal(update.status, 0, update.stderr || update.stdout);
+      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/cur-custom/SKILL.md"), "utf8"), cursorBody, "codex primary receives the Cursor body");
+      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/cur-custom/cur-custom/scripts/y.sh"), "utf8"), "echo cur\n", "resource keeps its cur-custom/ relative path");
+      assert.equal(await readFile(path.join(reverseRoot, ".cursor/commands/cur-custom.md"), "utf8"), cursorBody, "Cursor files remain");
+      assert.ok(existsSync(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts/y.sh")));
+    } finally {
+      await rm(reverseRoot, { recursive: true, force: true });
+    }
+  }
+
   const trimRoot = await mkdtemp(path.join(tmpdir(), "pbq-agent-trim-"));
   try {
     const initCursorOnly = spawnSync(process.execPath, [cli, "init", trimRoot, "--agents", "cursor"], { encoding: "utf8" });

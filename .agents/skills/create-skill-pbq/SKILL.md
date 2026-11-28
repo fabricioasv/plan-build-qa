@@ -10,6 +10,8 @@ Use `/create-skill-pbq <goal>` (Codex: `$create-skill-pbq <goal>`) when the user
 > **Blocking rule**
 > **NEVER** write or edit the reference copies of the other agents by hand. Only `pbq skill create` and `pbq skill sync` write them, so `pbq update` keeps recognizing them as references.
 > **NEVER** create a skill whose name does not end in `-custom`, and never edit a PBQ skill to customize it. The `-custom` suffix is reserved for the project; PBQ never ships a skill with it.
+>
+> `pbq update` may adjust a `-custom` skill (frontmatter of references, new primary agent, references for newly selected agents) but never deletes its files.
 
 Workflow:
 
@@ -19,6 +21,7 @@ Workflow:
 4. From the repository root run `pbq skill create <name> --description "<description>"`. Use `--dry-run` first when the user wants a preview. The CLI reads the agent order from `.plan-build-qa/manifest.json`, writes the full skill in the first agent and references in the others, and prints the primary path.
    - If the skill already exists, edit its primary file instead.
    - If the manifest has no agents, ask the user to run `pbq update . --agents <claude,codex,cursor>` and stop.
-5. Replace the TODO sections only in the primary file printed by the CLI: when to use, a numbered workflow, blocking rules and the result reported to the user. Keep `name` unchanged. Put auxiliary files next to the primary `SKILL.md` (for a Cursor primary, under `.cursor/commands/<name>/`).
-6. If you change the frontmatter of the primary file later, run `pbq skill sync` so the references receive it. Body edits need no sync.
-7. Treat the new skill as a small change with an inline contract unless it also changes harness code or sensors. Report the skill name, primary path, reference paths and how to invoke it in each agent.
+5. Replace the TODO sections only in the primary file printed by the CLI: when to use, a numbered workflow, blocking rules and the result reported to the user. Keep `name` unchanged. Put auxiliary files in a `<name>/` folder beside the primary file (`.agents/skills/<name>/<name>/`, `.claude/skills/<name>/<name>/` or `.cursor/commands/<name>/`) and reference them as `<name>/<file>`, so the links keep working when another agent becomes the primary.
+6. If the skill depends on an MCP server, name the server and the tools it uses in a `## Dependencias` section of the primary file. Register the server in the configuration of each selected agent (`.mcp.json` for Claude Code, `.codex/config.toml` for Codex, `.cursor/mcp.json` for Cursor) as its own entry. Never edit or reuse the `pbq-azure-devops` entry or the `# BEGIN PBQ Azure DevOps` block: `pbq update` manages only that entry and preserves every other server. Never write tokens or secrets in these files; reference environment variables instead.
+7. If you change the frontmatter of the primary file later, run `pbq skill sync` so the references receive it. Body edits need no sync.
+8. Treat the new skill as a small change with an inline contract unless it also changes harness code or sensors. Report the skill name, primary path, reference paths and how to invoke it in each agent.

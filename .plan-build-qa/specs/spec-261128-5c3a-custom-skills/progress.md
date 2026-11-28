@@ -15,10 +15,11 @@ concluido
 ## Packages Concluidos
 
 Package 1: Score 1 em `evaluations/package-1.md`.
+Package 2: Score 1 em `evaluations/package-2.md`.
 
 ## Package Atual
 
-Nenhum.
+Package 2: contrato criado. Usuario determinou que skills `-custom` podem ser ajustadas, mas nunca excluidas por uma atualizacao do PBQ. Teste manual mostrou que nada e excluido, mas `--agents cursor` sem copia Cursor deixava a skill indisponivel. Concluido com Score 1.
 
 ## Decisoes Tecnicas
 
@@ -29,6 +30,9 @@ Nenhum.
 
 ## Sensores Executados
 
+- 2026-11-28 Package 2 acceptance-check independente via `pbq package close`: `npm-run-test` e `pbq-analyze` exit 0, Score 1, 0 violacoes.
+- 2026-11-28 Package 2: mutacao (fallback `-custom` desligado) fez o teste falhar ao procurar `.cursor/commands/sgn-custom.md`; revertida.
+
 - 2026-11-28 contract-check independente: `node ./bin/pbq.mjs contract check . --spec spec-261128-5c3a-custom-skills --package 1` exit 0 (2 sensores). Sugestoes aplicadas: caso cursor,codex explicito e descricao com `:` e `#` nos criterios.
 - Mutacao manual (regex de sufixo relaxada) fez `tests/pbq-init-smoke.mjs` falhar em "missing -custom suffix"; revertida.
 - 2026-11-28 acceptance-check independente via `pbq package close`: `npm-run-test` e `pbq-analyze` exit 0, Score 1, 0 violacoes e 38 avisos de specs antigas.
@@ -36,7 +40,13 @@ Nenhum.
 
 ## Falhas Anteriores
 
+- Package 2, contract-check 1: FAIL. O criterio 2 exigia remapear recursos para o principal Cursor, sem autorizacao no contrato. Contrato emendado; contract-check 2: PASS.
+- Package 2, primeira implementacao: removia o prefixo `<skill>/` de recursos vindos do Cursor e quebrou o teste existente `local-demo`, que usa a convencao de recursos sob `<skill>/` em qualquer layout. Corrigido para manter caminhos relativos e prefixar apenas recursos soltos quando o principal e Cursor; contrato alinhado.
+
 ## Riscos Acumulados
+
+- Apos troca de principal, recursos copiados ao principal anterior permanecem como copias antigas (consequencia de nunca excluir).
+- Edicao no corpo Cursor feita com selecao so `cursor` nao e levada quando outro agente volta a ser o primeiro.
 
 ## Pendencias
 
