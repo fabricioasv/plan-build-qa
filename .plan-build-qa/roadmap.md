@@ -16,6 +16,7 @@ Use estes valores:
 
 | Spec | Status | Package Atual | Ultima Atualizacao | Evidencia | Proxima Acao |
 | --- | --- | --- | --- | --- | --- |
+| spec-261213-4952-azure-html-equivalente | concluido | 1 | 2026-12-13 | Package 1 Score 1 em `specs/spec-261213-4952-azure-html-equivalente/evaluations/package-1.md`. `merge` e `record` comparam `description` e `acceptanceCriteria` pela forma canonica (HTML reformatado pelo Azure), aceitando baselines antigas. | - |
 | spec-261128-5c3a-custom-skills | concluido | 3 | 2026-12-12 | Packages 1 a 3 Score 1 em `specs/spec-261128-5c3a-custom-skills/evaluations/`. Skills do PBQ com prefixo `pbq-` e novas custom como `pbq-<nome>-custom`. | - |
 | spec-261122-9b41-azure-intent | concluido | 1 | 2026-11-22 | Package 1 Score 1 em `specs/spec-261122-9b41-azure-intent/evaluations/package-1.md` | - |
 | spec-261121-1d26-azure-roadmap | concluido | 3 | 2026-11-21 | Packages 1 a 3 Score 1 em `specs/spec-261121-1d26-azure-roadmap/evaluations/`. Pendencia, merge, conflito e revisao concorrente validados pela CLI. | - |

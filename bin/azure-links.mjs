@@ -122,20 +122,43 @@ async function readFields() {
   return fields;
 }
 
+// Azure Boards stores HTML fields and returns them reformatted: whitespace before block closing
+// tags and quotes as entities. Those fields are compared in canonical form; inline tags, <pre>,
+// &amp;, &lt;, &gt; and &nbsp; are kept so a visible difference is never hidden.
+const htmlFields = ["description", "acceptanceCriteria"];
+const blockClose = /[ \t\r\n]+(<\/(?:p|li|ul|ol|h[1-6]|div|table|thead|tbody|tr|td|th|blockquote)\s*>)/gi;
+const quoteEntities = [[/&quot;|&#34;/g, '"'], [/&#39;|&#x27;|&apos;/gi, "'"]];
+
+function canonicalValue(field, value) {
+  let text = String(value);
+  if (!htmlFields.includes(field)) return text;
+  text = text.replace(/\r\n/g, "\n").replace(blockClose, "$1");
+  for (const [pattern, replacement] of quoteEntities) text = text.replace(pattern, replacement);
+  return text;
+}
+
+// Canonical digest plus the exact one: baselines recorded before canonical comparison hold exact digests.
+function fieldDigests(field, value) {
+  if (value === undefined) return { canonical: null, exact: null };
+  return { canonical: digest(canonicalValue(field, value)), exact: digest(String(value)) };
+}
+
+const sameAs = (digests, recorded) => recorded !== undefined && (digests.canonical === recorded || digests.exact === recorded);
+
 function mergeFields({ local, remote }, baseline) {
   const patch = {};
   const conflicts = [];
   const verified = { ...baseline };
   for (const [field, value] of Object.entries(local)) {
-    const desired = digest(String(value));
-    const observed = remote[field] === undefined ? null : digest(String(remote[field]));
+    const desired = fieldDigests(field, value);
+    const observed = fieldDigests(field, remote[field]);
     const before = baseline?.[field];
-    if (desired !== observed && desired !== before?.local) {
+    if (desired.canonical !== observed.canonical && !sameAs(desired, before?.local)) {
       // On first adoption there is no common ancestor for an existing remote value.
-      if ((!before && observed !== null && remote[field] !== "") || (before && observed !== before.remote)) conflicts.push(field);
+      if ((!before && observed.canonical !== null && remote[field] !== "") || (before && !sameAs(observed, before.remote))) conflicts.push(field);
       else patch[field] = value;
     }
-    verified[field] = { local: desired, remote: observed };
+    verified[field] = { local: desired.canonical, remote: observed.canonical };
   }
   return { patch, conflicts, verified };
 }

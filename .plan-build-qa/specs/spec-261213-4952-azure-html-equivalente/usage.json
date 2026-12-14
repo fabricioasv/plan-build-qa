@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "spec": "spec-261213-4952-azure-html-equivalente",
+  "unit": "USD por 1M tokens",
+  "packages": {
+    "1": {
+      "startedAt": "2026-12-14T00:22:24.954Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "claude"
+      ],
+      "endedAt": "2026-12-14T00:32:38.966Z",
+      "wallMs": 614012,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 2,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-12-14T00:22:24.954Z",
+          "endedAt": "2026-12-14T00:27:59.807Z",
+          "claimedIntervals": [
+            [
+              1797207744954,
+              1797208079807
+            ]
+          ],
+          "wallMs": 334853,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "claude",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-12-14T00:27:59.807Z",
+          "endedAt": "2026-12-14T00:32:38.966Z",
+          "claimedIntervals": [
+            [
+              1797208079807,
+              1797208358966
+            ]
+          ],
+          "wallMs": 279159,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "claude",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ]
+    }
+  },
+  "totals": {
+    "packages": 1,
+    "packagesWithoutTokens": 1,
+    "packagesWithoutPrice": 0,
+    "tokens": null,
+    "activeMs": null,
+    "wallMs": 614012,
+    "spanMs": 614012,
+    "costUsd": null
+  },
+  "final": true,
+  "updatedAt": "2026-12-14T00:32:38.966Z"
+}

@@ -308,6 +308,46 @@ try {
   assert.equal(await read(mapFile), afterSync);
   assert.equal(list().items[imported], 801);
   assert.equal(list().status[imported], "sincronizado");
+  // Azure Boards returns HTML fields reformatted (spec-261213-4952-azure-html-equivalente).
+  const htmlSpec = "spec-261213-4952-html-reformatado";
+  await mkdir(path.join(root, ".plan-build-qa/specs", htmlSpec), { recursive: true });
+  await write(".plan-build-qa/specs/" + htmlSpec + "/spec.md", "# Spec: HTML reformatado\n");
+  const htmlRevision = links(["revision", htmlSpec]).trim();
+  const htmlMerge = (local, remote) => JSON.parse(links(["merge", htmlSpec, htmlRevision], true, { local, remote }));
+  const htmlLocal = {
+    title: 'Titulo "x"',
+    description: '<h3>Objetivo</h3><p>Escopo "x"</p><ul><li>a</li></ul>',
+    acceptanceCriteria: "<ul><li>Ok 'y'</li></ul>"
+  };
+  const azureHtml = {
+    ...htmlLocal,
+    description: "<h3>Objetivo </h3><p>Escopo &quot;x&quot; </p><ul><li>a </li></ul>",
+    acceptanceCriteria: "<ul><li>Ok &#39;y&#39; </li>\r\n</ul>"
+  };
+  assert.deepEqual(htmlMerge(htmlLocal, azureHtml), { patch: {}, conflicts: [] });
+  assert.deepEqual(htmlMerge(htmlLocal, { ...azureHtml, title: "Titulo &quot;x&quot;" }), { patch: {}, conflicts: ["title"] });
+  assert.deepEqual(htmlMerge(htmlLocal, { ...azureHtml, description: "<p>Escopo &quot;z&quot; </p>" }),
+    { patch: {}, conflicts: ["description"] });
+  assert.deepEqual(htmlMerge(htmlLocal, { ...azureHtml, description: "<p><strong>Escopo </strong>x</p>" }),
+    { patch: {}, conflicts: ["description"] });
+  const inlineLocal = { ...htmlLocal, description: "<p><strong>Escopo</strong>x</p>" };
+  assert.deepEqual(htmlMerge(inlineLocal, { ...inlineLocal, description: "<p><strong>Escopo </strong>x</p>" }),
+    { patch: {}, conflicts: ["description"] });
+  assert.deepEqual(htmlMerge(inlineLocal, { ...inlineLocal, description: "<p><strong>Escopo</strong>x\u00a0</p>" }),
+    { patch: {}, conflicts: ["description"] });
+  links(["record", htmlSpec, "804", scope, htmlRevision], true, { local: htmlLocal, remote: azureHtml });
+  assert.equal(list().status[htmlSpec], "sincronizado");
+  const htmlNext = { ...htmlLocal, description: '<p>Escopo "z" &quot;</p><ul><li>b </li></ul>' };
+  const htmlPatch = htmlMerge(htmlNext, azureHtml);
+  assert.deepEqual(htmlPatch, { patch: { description: htmlNext.description }, conflicts: [] });
+  assert.equal(htmlPatch.patch.description, htmlNext.description);
+  const sha = (value) => createHash("sha256").update(value).digest("hex");
+  const legacyMap = JSON.parse(await read(mapFile));
+  const legacySync = legacyMap.targets.find((t) => t.project === config.project).sync[htmlSpec];
+  legacySync.fields.description = { local: sha(htmlLocal.description), remote: sha(azureHtml.description) };
+  assert.notEqual(sha(azureHtml.description), sha(htmlLocal.description));
+  await write(mapFile, JSON.stringify(legacyMap, null, 2) + "\n");
+  assert.deepEqual(htmlMerge(htmlNext, azureHtml), { patch: { description: htmlNext.description }, conflicts: [] });
   const importedSnapshot = spawnSync(process.execPath, [
     cli, "dashboard", root, "--output", path.join(root, "import-dashboard")
   ], { encoding: "utf8" });
