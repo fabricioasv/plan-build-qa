@@ -52,86 +52,92 @@
     ".plan-build-qa/sensors.json": {
       "sha256": "098a868f31b28beb4abeef60bd24e1df3743864548497975aad4ab9d92979d7a"
     },
-    ".claude/skills/spec/SKILL.md": {
-      "sha256": "d406a8d966ecba4056c2e6b3409376aa9f5cb57b4ca14e54e9ba9289304a90a0"
-    },
-    ".agents/skills/spec/SKILL.md": {
-      "sha256": "58516c45fddcc513dde85d19763ecc160c637d9775c2b0df24b2c2a564089732"
-    },
-    ".claude/skills/sensor/SKILL.md": {
-      "sha256": "c6656a55829881bb2c97c666a54126f7720d4027f56205ab9a0ae91daeb39057"
-    },
-    ".agents/skills/sensor/SKILL.md": {
-      "sha256": "6313b3e205a4478433eba9235d1a77617bf3be80d3aac278dcbc73f3281017f2"
-    },
-    ".claude/skills/roadmap/SKILL.md": {
-      "sha256": "cb1083397746fcbeca299a19b5967243c31efbf9c28ba06fab631ead8ce61960"
-    },
-    ".agents/skills/roadmap/SKILL.md": {
-      "sha256": "8b5a9522044b83302f99f36ff84d95357423dad565a188783df0b930023e0e59"
-    },
-    ".claude/skills/constitution/SKILL.md": {
-      "sha256": "976a289e0959b3adf0a26c74820585cb0694eabe16d892aa817e4d95703879be"
-    },
-    ".agents/skills/constitution/SKILL.md": {
-      "sha256": "2b08438962cc26a046a1bffad59f8f895f817655ee0eb8acdb57b90989a339c1"
-    },
-    ".claude/skills/implement/SKILL.md": {
-      "sha256": "abc497efaf2b4fc7363ff058f39ccff1fe8dd818de83853911b41c5a1f5ea295"
-    },
-    ".agents/skills/implement/SKILL.md": {
-      "sha256": "aac4b3255b79c9349e157b495d0d56476916e5d08dad40e71f681b1aefbb7640"
-    },
-    ".claude/skills/test/SKILL.md": {
-      "sha256": "2f539ccf9e89029b3ddd4d4f4f3cbb6b46727e0f983a7b4a94baa0f9b2fa6404"
-    },
-    ".agents/skills/test/SKILL.md": {
-      "sha256": "9ffa3d646b8dcc1bec820b16f2058d0392164782ab56ee670d5c0bbef0f0b53b"
-    },
-    ".claude/skills/backlog-sync/SKILL.md": {
-      "sha256": "c3645f35b298f9dfd30bc905d09aaf17c3f9160e3317a51f01d3cb99fe336aab"
-    },
-    ".agents/skills/backlog-sync/SKILL.md": {
-      "sha256": "d24d30145820d0400b80b1bd71757ecb0d512a2327a21c9de5e5bb42cd5de471"
-    },
-    ".agents/skills/bug/SKILL.md": {
-      "sha256": "51a99304499c1c8aa9eebeecfb89cd315e9e83e4effd70d1823c6a51fb3fba00"
-    },
-    ".claude/skills/bug/SKILL.md": {
-      "sha256": "79fd3646daa990cacbb8481017ba1545c4aa6d7065b4a1e04e6c8c071c30c70b"
-    },
-    ".agents/skills/analyze/SKILL.md": {
-      "sha256": "b7258adc610dabab8f5c63134346a067a46c0a57c2df9000df8e7b8302adbef2"
-    },
-    ".claude/skills/analyze/SKILL.md": {
-      "sha256": "6361fcaddf47fa94dd0f10a0f551defc051db37c16e5814cc2760dccaba97ba4"
-    },
-    ".agents/skills/retro/SKILL.md": {
-      "sha256": "684dcd59e83d6e6299f5f7ece4f2ae1ee28e1c79d6a9638ce2a4b3616fa24c7d"
-    },
-    ".claude/skills/retro/SKILL.md": {
-      "sha256": "9a62cc7260c135aa2eb30509da4e69ee50540283950dcb4789b220e588e4e3ac"
-    },
     ".plan-build-qa/OVERVIEW.md": {
-      "sha256": "ce3cd18703834ebb4df55b6db9b611de4b9863b5cc888c0a834964371d33923b"
+      "sha256": "4f8aa4e0a56d27e255a3c258dc3fdccaefecfb842d5ed4d74d766efcf5f65b0c"
     },
-    ".agents/skills/estimate/SKILL.md": {
-      "sha256": "50353e6830e35300a508d732dce58ec7cfef10ebe278f8207891e549bdb76d84"
+    ".agents/skills/pbq-spec/SKILL.md": {
+      "sha256": "3d8cad2f953046563108dc86c7c9eeae4c9f5be5d4e2d11361d1772a0c428da1"
     },
-    ".claude/skills/estimate/SKILL.md": {
-      "sha256": "8e49dd9c1a7a4185bdb0f4d1fe48999a8a2a4e054722b730e9e1038e9ebf2b69"
+    ".agents/skills/pbq-sensor/SKILL.md": {
+      "sha256": "56b0fac215e359eda5cba09be88a6adbf65b24a567f26734fbb9dcfdf3064997"
     },
-    ".agents/skills/pull-request/SKILL.md": {
-      "sha256": "3b75e9d4bb827ce272fc1df9ec43ae554eaf3d53d12103d243999192f64d0b76"
+    ".agents/skills/pbq-roadmap/SKILL.md": {
+      "sha256": "7f7c1c99cdf9f50c1c073b7f714d780264e8c6c1ab47fd2703dd00152d331f0b"
     },
-    ".claude/skills/pull-request/SKILL.md": {
-      "sha256": "f37d2a66951aa4b17be71aa84d85c7868ca80651965095a10e838c54dd747cba"
+    ".agents/skills/pbq-constitution/SKILL.md": {
+      "sha256": "5ddddb069c3cf20ffa2bb2730468f8b230234f9fdabbe46c27e27f94616e66bc"
     },
-    ".agents/skills/create-skill-pbq/SKILL.md": {
-      "sha256": "f54f2acc4105ac5749db449861bba450f998ac77d8ad1d4544d12b53267b41c6"
+    ".agents/skills/pbq-implement/SKILL.md": {
+      "sha256": "31a7e968b6fae713b95186944751a737d8d6f94cc975b88f09f9fc220e75b2d2"
     },
-    ".claude/skills/create-skill-pbq/SKILL.md": {
-      "sha256": "a3c657474f7716c8445c93652bd55d40801e5040699e68f59715395584549e8f"
+    ".agents/skills/pbq-test/SKILL.md": {
+      "sha256": "60c4018bc0490f1dece9be737181a1cb4a3f4b2d9c27f0b953c8aab68bee2197"
+    },
+    ".agents/skills/pbq-analyze/SKILL.md": {
+      "sha256": "aa03a2981b4801ffc79db4a5eb8fe79ad72a606ebaace030c3aa426f0b3aedbb"
+    },
+    ".agents/skills/pbq-bug/SKILL.md": {
+      "sha256": "87bd8286a27b02d58f34f3a6666e749e2b718f13acd6bfe8dcd5f4032d83d689"
+    },
+    ".agents/skills/pbq-retro/SKILL.md": {
+      "sha256": "946158347fd8cfdb933bcb5ad3ca26334a9fcbe6e033565e41f9f1810551f7e2"
+    },
+    ".agents/skills/pbq-backlog-sync/SKILL.md": {
+      "sha256": "3a4f314608965786d4c75c39efee5f942c9861d5d8129e7c9d2a828490962f6c"
+    },
+    ".agents/skills/pbq-estimate/SKILL.md": {
+      "sha256": "245b4cb80c001b9eab4158fc07d5066571da8034367b66169784d28ecf87a703"
+    },
+    ".agents/skills/pbq-pull-request/SKILL.md": {
+      "sha256": "98078f22b1872294ea1103db6899219ee1de47667d671a11c568e31f7138871f"
+    },
+    ".agents/skills/pbq-intent/SKILL.md": {
+      "sha256": "18bdaeeeced05367cc4664845a06c070b90eb2c40d6ab672e1ab969dccd67a15"
+    },
+    ".agents/skills/pbq-create-skill/SKILL.md": {
+      "sha256": "154e2d8bc0b88619689db42bc470ca2bfdf42fe84e04e84c6435e53a83956235"
+    },
+    ".claude/skills/pbq-spec/SKILL.md": {
+      "sha256": "7944b33dfde365ec4d6e2ff39ae3e8dcafd0330029e7e9443260d65e5c6be80a"
+    },
+    ".claude/skills/pbq-sensor/SKILL.md": {
+      "sha256": "ef6bbf6681e0e7c1f909c54cdc178631af7e3cf34c52218ca123eaab99676245"
+    },
+    ".claude/skills/pbq-roadmap/SKILL.md": {
+      "sha256": "cea86e21f7a37363bbc904767ad32e8d3b01ce9cf4f252350fa2b1ac1e8fa1a2"
+    },
+    ".claude/skills/pbq-constitution/SKILL.md": {
+      "sha256": "67b21e98b189d26f705429ac1a8dd25667a0aa6bbfd1914659ad124cfb247104"
+    },
+    ".claude/skills/pbq-implement/SKILL.md": {
+      "sha256": "a8c17fb56bc43d708cc17c4dc9a59f2694ee45a0053e67c828ced69232c1c909"
+    },
+    ".claude/skills/pbq-test/SKILL.md": {
+      "sha256": "a785ff8e6503892ae76fa309d36db791f9f5b807e5e3fc1ff3e193e7e62c8163"
+    },
+    ".claude/skills/pbq-analyze/SKILL.md": {
+      "sha256": "55af600a1644c904adef469a6a1a8227352d68c0f94eb5648b0e29a0ea110e69"
+    },
+    ".claude/skills/pbq-bug/SKILL.md": {
+      "sha256": "5d8203dfb862c2e35f209f51804365b764f3dc67896caf45581bfab57b9ac344"
+    },
+    ".claude/skills/pbq-retro/SKILL.md": {
+      "sha256": "50dd28e8db7675477c7b8581f5488fb51892d3d2ecdd1fa162a81f0c0315b868"
+    },
+    ".claude/skills/pbq-backlog-sync/SKILL.md": {
+      "sha256": "b3e95c81248396a0c36e6900959cd069f44d252ce0ca6e02cea0cedac54bd3ac"
+    },
+    ".claude/skills/pbq-estimate/SKILL.md": {
+      "sha256": "7d01a5cd9dd1453a8056d88e4ea50a97af92301bdb30ce6a9509c8313eac6ab7"
+    },
+    ".claude/skills/pbq-pull-request/SKILL.md": {
+      "sha256": "fe5b07b2a18d11856c47609b94b93d737cf9b62de6c18f65efc1ea7c175837d4"
+    },
+    ".claude/skills/pbq-intent/SKILL.md": {
+      "sha256": "34858de78353547a3c78ea3e8f996e25d0f2e5d1246685018492649b69a6efde"
+    },
+    ".claude/skills/pbq-create-skill/SKILL.md": {
+      "sha256": "ff7872ee6ba138feacb5f387eadc21fab715d8297af8e0eb7a5e2ef6359ecf9b"
     }
   },
   "agents": [

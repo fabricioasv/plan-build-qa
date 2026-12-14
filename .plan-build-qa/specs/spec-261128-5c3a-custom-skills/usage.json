@@ -910,11 +910,136 @@
           "costIncomplete": true
         }
       ]
+    },
+    "3": {
+      "startedAt": "2026-12-12T20:20:29.789Z",
+      "startedAtSource": "contract-check",
+      "agent": "auto",
+      "agents": [
+        "auto"
+      ],
+      "endedAt": "2026-12-12T20:41:30.711Z",
+      "wallMs": 1260922,
+      "activeMs": null,
+      "tokens": null,
+      "source": "unavailable",
+      "pricePerMillionUsd": null,
+      "costUsd": null,
+      "costIncomplete": false,
+      "attempts": 5,
+      "score": 1,
+      "segments": [
+        {
+          "startedAt": "2026-12-12T20:20:29.789Z",
+          "endedAt": "2026-12-12T20:24:00.712Z",
+          "claimedIntervals": [
+            [
+              1797106829789,
+              1797107040712
+            ]
+          ],
+          "wallMs": 210923,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 0,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-12-12T20:24:00.712Z",
+          "endedAt": "2026-12-12T20:26:26.968Z",
+          "claimedIntervals": [
+            [
+              1797107040712,
+              1797107186968
+            ]
+          ],
+          "wallMs": 146256,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 0,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-12-12T20:26:26.968Z",
+          "endedAt": "2026-12-12T20:32:32.399Z",
+          "claimedIntervals": [
+            [
+              1797107186968,
+              1797107552399
+            ]
+          ],
+          "wallMs": 365431,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 0,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-12-12T20:32:32.399Z",
+          "endedAt": "2026-12-12T20:37:26.542Z",
+          "claimedIntervals": [
+            [
+              1797107552399,
+              1797107846542
+            ]
+          ],
+          "wallMs": 294143,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 0,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        },
+        {
+          "startedAt": "2026-12-12T20:37:26.542Z",
+          "endedAt": "2026-12-12T20:41:30.711Z",
+          "claimedIntervals": [
+            [
+              1797107846542,
+              1797108090711
+            ]
+          ],
+          "wallMs": 244169,
+          "activeMs": null,
+          "tokens": null,
+          "tokenEvents": [],
+          "source": "unavailable",
+          "agent": "auto",
+          "pricingSource": "history",
+          "score": 1,
+          "pricePerMillionUsd": null,
+          "costUsd": null,
+          "costIncomplete": false
+        }
+      ]
     }
   },
   "totals": {
-    "packages": 2,
-    "packagesWithoutTokens": 0,
+    "packages": 3,
+    "packagesWithoutTokens": 1,
     "packagesWithoutPrice": 2,
     "tokens": {
       "input": 170,
@@ -924,10 +1049,10 @@
       "total": 8349988
     },
     "activeMs": 931289,
-    "wallMs": 1017441,
-    "spanMs": 3906314,
+    "wallMs": 2278363,
+    "spanMs": 1210298237,
     "costUsd": null
   },
   "final": true,
-  "updatedAt": "2026-11-28T21:34:58.788Z"
+  "updatedAt": "2026-12-12T20:41:30.711Z"
 }

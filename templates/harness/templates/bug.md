@@ -21,7 +21,7 @@ Registre:
 
 ## Estrategia de Testes
 
-Avaliacao feita durante a investigacao como recomendacao para `/implement`; `/bug` nao escreve testes.
+Avaliacao feita durante a investigacao como recomendacao para `/pbq-implement`; `/pbq-bug` nao escreve testes.
 
 **OBRIGATORIO** recomendar ao menos um teste de regressao que reproduza o bug e falhe antes da correcao. Dispensar o teste de regressao exige justificativa explicita (por exemplo: erro de ambiente/configuracao sem codigo testavel).
 
@@ -33,21 +33,21 @@ Avaliacao feita durante a investigacao como recomendacao para `/implement`; `/bu
 
 ## Correcao
 
-Registro posterior, preenchido a partir de `/implement` quando houver correcao:
+Registro posterior, preenchido a partir de `/pbq-implement` quando houver correcao:
 
 - causa confirmada
 - arquivos alterados
 - spec/package responsavel
-- mudanca aplicada por `/implement`
+- mudanca aplicada por `/pbq-implement`
 - limites da correcao
 - rollback
 
 ## Teste
 
-Registro posterior, preenchido a partir de `/test` quando houver validacao:
+Registro posterior, preenchido a partir de `/pbq-test` quando houver validacao:
 
 - evaluation relacionada
-- sensores ou comandos executados por `/test`
+- sensores ou comandos executados por `/pbq-test`
 - resultado de cada sensor
 - evidencia objetiva do resultado
 - risco residual, se houver

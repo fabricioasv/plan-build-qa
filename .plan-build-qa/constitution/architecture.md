@@ -29,8 +29,8 @@ Top-level detectado:
 
 Sinais de camadas/modulos:
 
-- Infrastructure: templates/adapters/skills/analyze, templates/adapters/skills/bug, templates/adapters/skills/constitution, templates/adapters/skills/implement, templates/adapters/skills/roadmap, templates/adapters/skills/sensor, templates/adapters/skills/spec, templates/adapters/skills/test
-- Tests: .agents/skills/spec, .agents/skills/test, templates/adapters/skills/spec, templates/adapters/skills/test, templates/specs, tests
+- Infrastructure: templates/adapters/skills/pbq-analyze, templates/adapters/skills/pbq-bug, templates/adapters/skills/pbq-constitution, templates/adapters/skills/pbq-implement, templates/adapters/skills/pbq-roadmap, templates/adapters/skills/pbq-sensor, templates/adapters/skills/pbq-spec, templates/adapters/skills/pbq-test
+- Tests: .agents/skills/pbq-spec, .agents/skills/pbq-test, templates/adapters/skills/pbq-spec, templates/adapters/skills/pbq-test, templates/specs, tests
 
 Conectores e fronteiras tecnicas:
 

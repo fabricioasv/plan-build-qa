@@ -47,7 +47,7 @@ try {
   assert.ok(!installed(".plan-build-qa"));
   run("init", "claude");
   assert.ok(files.every((file) => !installed(file)));
-  assert.ok(installed(".claude/skills/intent/SKILL.md"));
+  assert.ok(installed(".claude/skills/pbq-intent/SKILL.md"));
   const ruleFiles = ["AGENTS.md", "CLAUDE.md"];
   for (const name of ruleFiles) {
     assert.match(await read(name), /azure-links pending/);
@@ -108,22 +108,22 @@ try {
   assert.equal(claude[server].env.ADO_MCP_AUTH_TOKEN, "${ADO_MCP_AUTH_TOKEN}");
   assert.deepEqual(codex[server].env_vars, ["ADO_MCP_AUTH_TOKEN"]);
   assert.equal(cursor[server].env.ADO_MCP_AUTH_TOKEN, "${env:ADO_MCP_AUTH_TOKEN}");
-  const skill = await read(".claude/skills/backlog-sync/SKILL.md");
-  const intent = await read(".claude/skills/intent/SKILL.md");
+  const skill = await read(".claude/skills/pbq-backlog-sync/SKILL.md");
+  const intent = await read(".claude/skills/pbq-intent/SKILL.md");
   assert.match(intent, /exactly `Feature` or `Bug`/);
   assert.match(intent, /--apply --id <spec-id>/);
-  for (const adapter of [".agents/skills/intent/SKILL.md", ".cursor/commands/intent.md"]) {
-    assert.match(await read(adapter), /\.claude\/skills\/intent\/SKILL\.md/);
+  for (const adapter of [".agents/skills/pbq-intent/SKILL.md", ".cursor/commands/pbq-intent.md"]) {
+    assert.match(await read(adapter), /\.claude\/skills\/pbq-intent\/SKILL\.md/);
   }
   for (const term of ["roadmap.md", "bug.md", "sourceId", "zero writes", "--apply", "Never retry a create blindly"]) {
     assert.ok(skill.includes(term), term);
   }
-  for (const adapter of [".agents/skills/backlog-sync/SKILL.md", ".cursor/commands/backlog-sync.md"]) {
-    assert.match(await read(adapter), /\.claude\/skills\/backlog-sync/);
+  for (const adapter of [".agents/skills/pbq-backlog-sync/SKILL.md", ".cursor/commands/pbq-backlog-sync.md"]) {
+    assert.match(await read(adapter), /\.claude\/skills\/pbq-backlog-sync/);
   }
   for (const name of ["spec", "bug", "implement", "roadmap", "test", "sensor", "constitution", "analyze", "retro"]) {
-    assert.match(await read(".claude/skills/" + name + "/SKILL.md"), /Contexto Azure Boards/);
-    assert.doesNotMatch(await read(".agents/skills/" + name + "/SKILL.md"), /Contexto Azure Boards/);
+    assert.match(await read(`.claude/skills/pbq-${name}/SKILL.md`), /Contexto Azure Boards/);
+    assert.doesNotMatch(await read(`.agents/skills/pbq-${name}/SKILL.md`), /Contexto Azure Boards/);
   }
   for (const term of ["packageType", "Azure Parent", "contracts/package-N.md", "--archive", "azure-links record"]) assert.ok(skill.includes(term), term);
 
@@ -161,7 +161,7 @@ try {
   const otherScope = JSON.parse(links(["list"])).scope;
   links(["record", "bug-002-fix", "321", otherScope]);
   assert.equal(JSON.parse(await read(mapFile)).targets.length, 2);
-  assert.equal(await read(".cursor/commands/backlog-sync.md"), skill);
+  assert.equal(await read(".cursor/commands/pbq-backlog-sync.md"), skill);
   assert.ok(!(server in parse(await read(files[1])).mcp_servers));
   assert.deepEqual(JSON.parse(await read(files[0])).mcpServers, { other: { command: "keep" } });
   const interactive = JSON.parse(await read(files[2])).mcpServers[server];
@@ -317,9 +317,9 @@ try {
   assert.deepEqual(importedSpec.azureImport, { id: 801, type: "Bug" });
   assert.equal(importedSpec.syncStatus, "sincronizado");
   const importedHtml = await read("import-dashboard/index.html");
-  assert.ok(importedHtml.includes("/intent &lt;work-item-id&gt;"));
+  assert.ok(importedHtml.includes("/pbq-intent &lt;work-item-id&gt;"));
   assert.ok(importedHtml.includes("Origem da spec: Bug #801"));
-  assert.ok(importedHtml.includes("/backlog-sync --apply --id " + imported));
+  assert.ok(importedHtml.includes("/pbq-backlog-sync --apply --id " + imported));
   for (const [agent, file] of [["claude", files[0]], ["codex", files[1]], ["cursor", files[2]]]) {
     const isolated = path.join(root, "only-" + agent);
     await mkdir(path.join(isolated, ".plan-build-qa"), { recursive: true });

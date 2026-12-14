@@ -19,7 +19,9 @@ const HARNESS_DIR = ".plan-build-qa";
 const DASHBOARD_TOKEN_PRICE_HISTORY = [
   { effectiveFrom: "2026-01-01", usdPerToken: null }
 ];
-const ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request", "intent", "create-skill-pbq"];
+const LEGACY_ADAPTER_SKILLS = ["spec", "sensor", "roadmap", "constitution", "implement", "test", "analyze", "bug", "retro", "backlog-sync", "estimate", "pull-request", "intent", "create-skill-pbq"];
+const ADAPTER_SKILLS = LEGACY_ADAPTER_SKILLS.map((skill) =>
+  skill === "create-skill-pbq" ? "pbq-create-skill" : `pbq-${skill}`);
 // Project skills use this suffix; PBQ never ships a skill ending in it.
 const CUSTOM_SKILL_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-custom$/;
 const PBQ_TEMPLATE_VERSION = 2;
@@ -133,8 +135,8 @@ async function main() {
   const options = parseInstallArgs(args);
   const targetRoot = path.resolve(options.targetPath);
   const manifest = await readManifest(targetRoot);
-  if (options.integrateAgents && Object.keys(manifest?.files ?? {}).some(isRetiredRoadmapAdapter)) {
-    throw new Error("Para migrar roadmap-sync para backlog-sync, execute pbq update com os mesmos agentes.");
+  if (options.integrateAgents && Object.keys(manifest?.files ?? {}).some(isLegacySkillAdapter)) {
+    throw new Error("Para migrar as skills legadas para pbq-*, execute pbq update com os mesmos agentes.");
   }
   const mcpFiles = await planAzureMcp(targetRoot, options);
   await ensureDirectory(targetRoot, options);
@@ -966,24 +968,24 @@ Exemplos:
   pbq sensor add . --name lint --on commit,close --command "npm run lint"
   pbq sensor add --from-catalog sonar-dotnet .`,
 
-    skill: `pbq skill create <nome>-custom --description "<texto>" [--path <dir>] [--dry-run]
+    skill: `pbq skill create pbq-<nome>-custom --description "<texto>" [--path <dir>] [--dry-run]
 pbq skill sync [--path <dir>] [--dry-run]
 
 Skills custom do projeto. Usa a ordem de agentes de .plan-build-qa/manifest.json:
 o primeiro recebe o conteudo integral e os demais uma referencia direta a ele.
 
-  create   cria a skill <nome>-custom (kebab-case minusculo) no agente principal e as
-           referencias nos demais. Falha se a skill ja existir em algum agente.
+  create   cria a skill pbq-<nome>-custom (kebab-case minusculo) no agente principal e as
+           referencias nos demais. Aceita <nome>-custom como abreviacao. Falha se a skill ja existir em algum agente.
   sync     reaplica a padronizacao de skills locais (como pbq update) sem atualizar o
            harness. Rode apos alterar o frontmatter da skill principal.
   --description <texto>  obrigatorio no create; uma linha, usada pelos agentes para acionar a skill
   --path <dir>           raiz do repositorio (padrao: .)
   --dry-run              mostra o que seria criado/alterado
 
-No agente, use /create-skill-pbq (no Codex, $create-skill-pbq) para desenhar a skill.
+No agente, use /pbq-create-skill (no Codex, $pbq-create-skill) para desenhar a skill.
 
 Exemplos:
-  pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
+  pbq skill create pbq-intent-sgn-custom --description "Import SGN requests into PBQ specs."
   pbq skill sync`,
 
     analyze: `pbq analyze [path] [--strict]
@@ -1158,7 +1160,7 @@ Comandos:
   init       cria a configuracao inicial do harness
   update     atualiza templates/skills sem sobrescrever customizacoes
   sensor     adiciona ou lista sensores computacionais
-  skill      cria ou sincroniza skills custom do projeto (<nome>-custom)
+  skill      cria ou sincroniza skills custom do projeto (pbq-<nome>-custom)
   analyze    valida coerencia minima entre artefatos do harness
   contract   valida mecanicamente contratos de package
   usage      registra tempo e tokens de packages e bugs sem executar sensores
@@ -1188,13 +1190,13 @@ Exemplos:
   pbq init . --agents claude
   pbq update . --agents 'codex,claude,cursor' --dry-run
   pbq update . --agents 'claude,codex,cursor' --mcp azure-devops
-    Azure Boards: use /backlog-sync com --date YYMMDD, --all ou --id <id1> <id2> (no Codex, $backlog-sync).
-    Para publicar: /backlog-sync --apply --id <id1> <id2>.
-    Para importar uma Feature ou Bug: /intent <work-item-id> (no Codex, $intent).
-  No agente: /pull-request <branch-destino> para abrir um PR no Azure Repos.
+    Azure Boards: use /pbq-backlog-sync com --date YYMMDD, --all ou --id <id1> <id2> (no Codex, $pbq-backlog-sync).
+    Para publicar: /pbq-backlog-sync --apply --id <id1> <id2>.
+    Para importar uma Feature ou Bug: /pbq-intent <work-item-id> (no Codex, $pbq-intent).
+  No agente: /pbq-pull-request <branch-destino> para abrir um PR no Azure Repos.
   pbq sensor list .
-  pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
-    No agente: /create-skill-pbq <objetivo> (no Codex, $create-skill-pbq).
+  pbq skill create pbq-intent-sgn-custom --description "Import SGN requests into PBQ specs."
+    No agente: /pbq-create-skill <objetivo> (no Codex, $pbq-create-skill).
   pbq analyze .
   pbq contract check . --spec spec-001-exemplo --package 1
   pbq package close . --spec spec-001-exemplo --package 1
@@ -1937,6 +1939,10 @@ async function runUpdateCommand(args) {
   }
 
   // Validate all local skills before any managed file is changed.
+  const previousManifest = await readManifest(targetRoot);
+  if (options.integrateAgents) {
+    await assertNoSymlinkDestinations(targetRoot, Object.keys(previousManifest?.files ?? {}).filter(isLegacySkillAdapter));
+  }
   const mcpFiles = await planAzureMcp(targetRoot, options);
   const localSkills = options.integrateAgents
     ? await planLocalSkillUpdate(targetRoot, options.agents) : {};
@@ -1944,13 +1950,14 @@ async function runUpdateCommand(args) {
   const agents = options.integrateAgents ? options.agents : new Set();
   const generated = withManifest(await generateFiles(project, agents), [...agents]);
   Object.assign(generated, localSkills);
-  const previousManifest = await readManifest(targetRoot);
   const events = [];
   const manifestPath = `${HARNESS_DIR}/manifest.json`;
   const nextManifest = JSON.parse(generated[manifestPath]);
   if (!options.integrateAgents) {
     for (const [relative, metadata] of Object.entries(previousManifest?.files ?? {})) {
-      if (isRetiredRoadmapAdapter(relative)) nextManifest.files[relative] = metadata;
+      if (isLegacySkillAdapter(relative)) {
+        nextManifest.files[relative] = metadata;
+      }
     }
   }
 
@@ -1964,8 +1971,6 @@ async function runUpdateCommand(args) {
     }
     await updateManagedFile(targetRoot, relativePath, latest, options, events);
   }
-  await updateManagedFile(targetRoot, manifestPath, JSON.stringify(nextManifest, null, 2) + "\n", options, events);
-
   await removeDeprecatedManagedFiles(targetRoot, generated, options, previousManifest, events);
 
   if (options.integrateAgents) {
@@ -1973,6 +1978,7 @@ async function runUpdateCommand(args) {
     const existingInstructions = ["AGENTS.md", "CLAUDE.md"].filter((name) => existsSync(path.join(targetRoot, name)));
     await integrateAgentInstructions(targetRoot, existingInstructions, options, events, true);
   }
+  await updateManagedFile(targetRoot, manifestPath, JSON.stringify(nextManifest, null, 2) + "\n", options, events);
 
   await migrateLegacySpecDirectories(targetRoot, options, events);
   await migrateLegacyBugDirectories(targetRoot, options, events);
@@ -2276,7 +2282,7 @@ async function removeDeprecatedManagedFiles(targetRoot, generated, options, prev
   skip.add(`${HARNESS_DIR}/manifest.json`);
 
   for (const [relativePath, previousEntry] of Object.entries(previousManifest.files)) {
-    if (!options.integrateAgents && isRetiredRoadmapAdapter(relativePath)) continue;
+    if (!options.integrateAgents && isLegacySkillAdapter(relativePath)) continue;
     if (skip.has(relativePath)) continue;
     if (Object.prototype.hasOwnProperty.call(generated, relativePath)) continue;
 
@@ -2364,7 +2370,7 @@ function printUpdateSummary(targetRoot, events, options, catalogCount = 0) {
     console.log("[pbq] Roadmap spec references updated.");
   }
   if (catalogCount > 0) {
-    console.log(`[pbq] ${catalogCount} sensores no catalogo. Rode 'pbq sensor catalog' ou /sensor para adicionar.`);
+    console.log(`[pbq] ${catalogCount} sensores no catalogo. Rode 'pbq sensor catalog' ou /pbq-sensor para adicionar.`);
   }
 }
 
@@ -3954,7 +3960,7 @@ function buildSpecReviewPrompt(root, spec) {
 function renderDashboardHtml(dashboard) {
   const escape = escapeHtml;
   const importHint = dashboard.azureConfigured
-    ? "<p>Importe uma Feature ou um Bug no agente com <code>/intent &lt;work-item-id&gt;</code> (<code>$intent</code> no Codex). O comando cria a spec e seus packages e sincroniza com o item original.</p>"
+    ? "<p>Importe uma Feature ou um Bug no agente com <code>/pbq-intent &lt;work-item-id&gt;</code> (<code>$pbq-intent</code> no Codex). O comando cria a spec e seus packages e sincroniza com o item original.</p>"
     : "";
   const syncBadge = (status) => {
     const style = status === "sincronizado" ? "verified" : status === "pendente" ? "pending" : "neutral";
@@ -3988,7 +3994,7 @@ function renderDashboardHtml(dashboard) {
         ${spec.azureImport ? `<p>Origem da spec: ${escape(spec.azureImport.type)} #${spec.azureImport.id}</p>` : ""}
         </div><div class="evidence-explainer"><h4>Sincronizar esta spec</h4>
         <p>${syncBadge(spec.syncStatus)} ${pkg ? `&middot; Package ${pkg.number} ${syncBadge(pkg.syncStatus)}` : ""}</p>
-        <p><code>/backlog-sync --apply --id ${escape(spec.name)}</code> (<code>$backlog-sync</code> no Codex)</p></div></div>` : ""}
+        <p><code>/pbq-backlog-sync --apply --id ${escape(spec.name)}</code> (<code>$pbq-backlog-sync</code> no Codex)</p></div></div>` : ""}
       <div class="flow-evidence"><div class="evidence-explainer"><h4>Como ler este fluxo</h4><p><strong>Declarado</strong> vem do quadro de etapas do progress. <strong>Confirmado</strong> vem da evaluation e dos sensores obrigatorios registrados.</p><p><strong>Pendente</strong> e um estado explicito. <strong>Sem registro</strong> significa que os arquivos nao permitem afirmar se a etapa foi executada.</p><p>O quadro do progress vale para o package atual identificado. Packages anteriores exibem apenas suas proprias evidencias. O painel nao registra chamadas da LLM.</p></div><div class="sensor-panel"><div class="section-heading"><h4>Sensores do package</h4><span class="count-label">${sensors.length} registrados</span></div>${sensors.length ? `<div class="table-scroll"><table class="sensor-table"><thead><tr><th>Sensor</th><th>Obrigatoriedade</th><th>Resultado</th></tr></thead><tbody>${sensorRows}</tbody></table></div>` : `<p class="empty">${pkg ? "Nenhum sensor registrado neste package." : "Selecione um package com contrato ou evaluation para ver os sensores."}</p>`}</div></div>`;
   };
   const flowTemplates = dashboard.specs.map((spec, index) => [null, ...spec.packages].map((pkg) => `<template id="flow-${index}-${pkg?.number || 0}">${renderFlow(spec, pkg)}</template>`).join("")).join("");
@@ -4689,8 +4695,9 @@ function localSkillReference(skill, content) {
     .some((wrapper) => wrapper.trim() === content.trim()) ? target : null;
 }
 
-function isRetiredRoadmapAdapter(relative) {
-  return [...ALLOWED_AGENTS].some((agent) => relative === localSkillPath(agent, "roadmap-sync"));
+function isLegacySkillAdapter(relative) {
+  return [...ALLOWED_AGENTS].some((agent) =>
+    [...LEGACY_ADAPTER_SKILLS, "roadmap-sync"].some((skill) => relative === localSkillPath(agent, skill)));
 }
 
 async function planLocalSkillUpdate(root, agents) {
@@ -4709,7 +4716,8 @@ async function planLocalSkillUpdate(root, agents) {
     for (const entry of await readdir(absolute, { withFileTypes: true })) {
       const skill = agent === "cursor" ? entry.name.replace(/\.md$/, "") : entry.name;
       // A managed roadmap-sync is retired by removeDeprecatedManagedFiles.
-      if (ADAPTER_SKILLS.includes(skill) || (skill === "roadmap-sync" && manifest?.files?.[localSkillPath(agent, skill)])) continue;
+      if (ADAPTER_SKILLS.includes(skill) || LEGACY_ADAPTER_SKILLS.includes(skill) ||
+          (skill === "roadmap-sync" && manifest?.files?.[localSkillPath(agent, skill)])) continue;
       if (agent === "cursor" ? !entry.isFile() || !entry.name.endsWith(".md") : !entry.isDirectory()) continue;
       const relative = localSkillPath(agent, skill);
       if (!existsSync(path.join(root, relative))) continue;
@@ -4786,7 +4794,7 @@ async function assertNoSymlinkDestinations(root, relatives) {
   }
 }
 
-const SKILL_USAGE = 'Uso: pbq skill create <nome>-custom --description "<texto>" [--path <dir>] [--dry-run] | pbq skill sync [--path <dir>] [--dry-run]';
+const SKILL_USAGE = 'Uso: pbq skill create pbq-<nome>-custom --description "<texto>" [--path <dir>] [--dry-run] | pbq skill sync [--path <dir>] [--dry-run]';
 
 function parseSkillArgs(args) {
   const options = { targetPath: ".", dryRun: false, name: null, description: null };
@@ -4834,20 +4842,24 @@ async function runSkillCommand(args) {
   const root = path.resolve(options.targetPath);
   let planned;
   if (action === "create") {
-    const { name, description } = options;
-    if (!name) throw new Error(SKILL_USAGE);
-    if (!CUSTOM_SKILL_RE.test(name)) {
-      throw new Error(`Nome invalido: ${name}. Use kebab-case minusculo terminado em -custom (ex.: intent-sgn-custom).`);
+    const { name: requestedName, description } = options;
+    if (!requestedName) throw new Error(SKILL_USAGE);
+    const baseName = requestedName.replace(/^pbq-/, "");
+    if (!CUSTOM_SKILL_RE.test(baseName)) {
+      throw new Error(`Nome invalido: ${requestedName}. Use pbq-<nome>-custom em kebab-case minusculo.`);
     }
+    const name = `pbq-${baseName}`;
     if (!description || !description.trim() || /[\r\n]/.test(description)) {
       throw new Error("Informe --description com uma unica linha nao vazia.");
     }
     const agents = await readManifestAgents(root);
     for (const agent of ALLOWED_AGENTS) {
-      const relative = localSkillPath(agent, name);
-      const existing = agent === "cursor" ? relative : path.posix.dirname(relative);
-      if (existsSync(path.join(root, existing))) {
-        throw new Error(`Skill ja existe: ${existing}. Edite a skill principal e rode pbq skill sync.`);
+      for (const candidate of [name, baseName]) {
+        const relative = localSkillPath(agent, candidate);
+        const existing = agent === "cursor" ? relative : path.posix.dirname(relative);
+        if (existsSync(path.join(root, existing))) {
+          throw new Error(`Skill ja existe: ${existing}. Edite a skill principal e rode pbq skill sync.`);
+        }
       }
     }
     const primary = [...agents][0];
@@ -5074,7 +5086,7 @@ async function ensureDirectory(absolutePath, options = { dryRun: false }, events
 }
 
 async function integrateAgentInstructions(root, files, options, events, existingOnly = false) {
-  const syncRule = "Com Azure Boards configurado em `.plan-build-qa/azure-devops.json`, ao criar ou alterar uma spec, seu progresso ou sua linha no roadmap, execute `pbq azure-links pending <spec-id>` antes de concluir a edicao. Para contratos ou bugs alterados, use a chave `<spec-id>/package-N` ou `<bug-id>`. O de-para registra a pendencia e preserva o ID. Use backlog-sync para mesclar a revisao no work item vinculado.";
+  const syncRule = "Com Azure Boards configurado em `.plan-build-qa/azure-devops.json`, ao criar ou alterar uma spec, seu progresso ou sua linha no roadmap, execute `pbq azure-links pending <spec-id>` antes de concluir a edicao. Para contratos ou bugs alterados, use a chave `<spec-id>/package-N` ou `<bug-id>`. O de-para registra a pendencia e preserva o ID. Use `pbq-backlog-sync` para mesclar a revisao no work item vinculado.";
   const section = `${MARKER_START}
 ## Harness Engineering
 
@@ -5162,7 +5174,7 @@ function printSummary(targetRoot, project, events, options, catalogCount = 0) {
     for (const placeholder of project.commands.placeholders) console.log(`  - ${placeholder.bucket}: ${placeholder.text}`);
   }
   if (catalogCount > 0) {
-    console.log(`[pbq] ${catalogCount} sensores no catalogo. Rode 'pbq sensor catalog' ou /sensor para adicionar.`);
+    console.log(`[pbq] ${catalogCount} sensores no catalogo. Rode 'pbq sensor catalog' ou /pbq-sensor para adicionar.`);
   }
 }
 

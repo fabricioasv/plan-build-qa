@@ -13,7 +13,7 @@ flowchart LR
     subgraph TARGET["Repositorio Alvo"]
         direction TB
         H[".plan-build-qa/\nconstitution/  harness/  specs/\nsensors.json  roadmap.md  manifest.json"]
-        SK["Skills instaladas\n.claude/skills/  .agents/skills/\nspec  implement  test  sensor  analyze  roadmap"]
+        SK["Skills instaladas\n.claude/skills/  .agents/skills/\npbq-spec  pbq-implement  pbq-test  pbq-sensor  pbq-analyze  pbq-roadmap"]
         AI["CLAUDE.md / AGENTS.md\nsecao harness injetada"]
     end
 ```
@@ -30,15 +30,15 @@ flowchart TD
 
     HOOK["pbq guard --event edit\nHook PostToolUse advisory\nearly-warning nao bloqueante"]
 
-    S1["/spec\nCria spec.md\nCria contracts/package-N.md\nAtualiza roadmap: em andamento"]
+    S1["/pbq-spec\nCria spec.md\nCria contracts/package-N.md\nAtualiza roadmap: em andamento"]
 
-    S2["/test — contract-check\nValida criterios objetivos\nConfirma sensores cadastrados\nSem execucao de codigo"]
+    S2["/pbq-test — contract-check\nValida criterios objetivos\nConfirma sensores cadastrados\nSem execucao de codigo"]
 
-    S3["/implement\nProduz codigo\nRespeita escopo do contrato\nNAO executa sensores"]
+    S3["/pbq-implement\nProduz codigo\nRespeita escopo do contrato\nNAO executa sensores"]
 
     COMMIT["pbq guard --event commit\nHook pre-commit advisory\nearly-warning nao bloqueante"]
 
-    S4["/test — acceptance-check\npbq package close  on:close\nExecuta sensores obrigatorios\nGera evaluations/package-N.md\nScore 0 ou 1"]
+    S4["/pbq-test — acceptance-check\npbq package close  on:close\nExecuta sensores obrigatorios\nGera evaluations/package-N.md\nScore 0 ou 1"]
 
     S5["Atualiza progress.md\nAtualiza roadmap.md\nconcluido ou proximo package"]
 
@@ -64,28 +64,28 @@ flowchart TD
 ```
 
 **O que e automatico:**
-- `/spec` dispara `/test contract-check` logo apos criar o contrato (etapa 2 e automatica)
-- `/implement` delega para `/test acceptance-check` ao terminar o codigo (etapa 4 e automatica)
+- `/pbq-spec` dispara `/pbq-test contract-check` logo apos criar o contrato (etapa 2 e automatica)
+- `/pbq-implement` delega para `/pbq-test acceptance-check` ao terminar o codigo (etapa 4 e automatica)
 - `pbq guard --event edit` roda via hook PostToolUse (advisory, nao bloqueia)
 - `pbq guard --event commit` roda via hook pre-commit (advisory por default)
 
 **O que e manual:**
-- O usuario invoca `/spec` para iniciar ou avançar uma spec
-- O usuario invoca `/implement` para codificar o package
+- O usuario invoca `/pbq-spec` para iniciar ou avançar uma spec
+- O usuario invoca `/pbq-implement` para codificar o package
 - `pbq hooks install` ativa o hook de pre-commit (nao ativado automaticamente)
 - Bypass documentado: `skip test` desabilita a delegacao automatica ao test
 
 ---
 
-## 4o Estagio: `/retro`
+## 4o Estagio: `/pbq-retro`
 
 O pipeline de 5 etapas acima cobre um package. Além dele, o fluxo de desenvolvimento tem um quarto
-estágio, mais amplo, que olha para o harness como um todo: **`/spec` -> `/implement` -> `/test` -> `/retro`**.
+estágio, mais amplo, que olha para o harness como um todo: **`/pbq-spec` -> `/pbq-implement` -> `/pbq-test` -> `/pbq-retro`**.
 
-`/retro` lê `roadmap.md`, o histórico de `evaluations/*.md` e `pbq analyze --strict`, e recomenda
+`/pbq-retro` lê `roadmap.md`, o histórico de `evaluations/*.md` e `pbq analyze --strict`, e recomenda
 **revisar**, **incrementar** ou **excluir** partes do harness (constitution, sensores, templates) —
 sempre como recomendação, nunca aplicando a mudança sozinho. Aplicar uma recomendação passa pelas
-skills `constitution`/`sensor`/`spec`, como qualquer outra mudança no harness.
+skills `pbq-constitution`/`pbq-sensor`/`pbq-spec`, como qualquer outra mudança no harness.
 
 ---
 
@@ -97,9 +97,9 @@ Use `MAX/feature/YYMMDD-<slug>` para spec e `MAX/hotfix/YYMMDD-<slug>` para bug.
 2. Rode `git fetch origin`. Compare o branch atual com `origin/<branch-atual>` usando `git rev-list --left-right --count HEAD...origin/<branch-atual>`. Se estiver apenas atrasado, atualize por fast-forward quando a arvore permitir. Em caso de divergencia, falha no fetch ou conflito com mudancas locais, relate o impedimento. Se o remoto ainda nao existir ou o local tiver commits a frente, informe a situacao e preserve os commits locais.
 3. Se ja estiver no branch esperado, continue nele. Caso o branch esperado exista localmente ou no origin, confira se ele descende da base atual e verifique seu estado em relacao ao origin antes de usa-lo. Se houver divergencia de base, informe o conflito de branch. Para um branch novo, use `git switch -c <branch-do-item> <branch-atual>` com a base registrada no passo 1. Informe quando o novo branch ainda nao tiver correspondente remoto. O envio ao origin exige autorizacao.
 
-## Utilitario Opcional: `/backlog-sync`
+## Utilitario Opcional: `/pbq-backlog-sync`
 
-Use `/backlog-sync --date 261118` para prever e `/backlog-sync --apply --date 261118` para publicar. Informe exatamente um escopo, `--date YYMMDD` (corte inclusivo pelo ID, com packages seguindo a spec) `--all` (backlog elegivel inteiro, incluindo IDs legados) ou `--id <id1> <id2>` (itens selecionados). Para arquivar backlog obsoleto, acrescente `--archive`; a escrita exige `--apply` e confirmacao por item. No Codex use `$backlog-sync`. O de-para versionado em `.plan-build-qa/azure-links.json` registra os IDs confirmados.
+Use `/pbq-backlog-sync --date 261118` para prever e `/pbq-backlog-sync --apply --date 261118` para publicar. Informe exatamente um escopo, `--date YYMMDD` (corte inclusivo pelo ID, com packages seguindo a spec) `--all` (backlog elegivel inteiro, incluindo IDs legados) ou `--id <id1> <id2>` (itens selecionados). Para arquivar backlog obsoleto, acrescente `--archive`; a escrita exige `--apply` e confirmacao por item. No Codex use `$pbq-backlog-sync`. O de-para versionado em `.plan-build-qa/azure-links.json` registra os IDs confirmados.
 
 Ao criar ou editar uma spec com Azure configurado, rode `pbq azure-links pending <spec-id>` na raiz. Para um contrato ou bug, use sua chave local. O de-para guarda a pendencia sem perder o ID e sem alterar o status do roadmap. A previa tambem detecta edicoes manuais pela revisao dos arquivos. Use `--apply` para mesclar as alteracoes no mesmo item. Edicoes exclusivamente remotas sao preservadas; uma divergencia no mesmo campo permanece pendente. O item so recebe `sincronizado` apos releitura no Azure e confirmacao da revisao local.
 

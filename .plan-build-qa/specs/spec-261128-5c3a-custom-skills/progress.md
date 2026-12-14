@@ -16,19 +16,22 @@ concluido
 
 Package 1: Score 1 em `evaluations/package-1.md`.
 Package 2: Score 1 em `evaluations/package-2.md`.
+Package 3: Score 1 em `evaluations/package-3.md`.
 
 ## Package Atual
 
-Package 2: contrato criado. Usuario determinou que skills `-custom` podem ser ajustadas, mas nunca excluidas por uma atualizacao do PBQ. Teste manual mostrou que nada e excluido, mas `--agents cursor` sem copia Cursor deixava a skill indisponivel. Concluido com Score 1.
+Nenhum. O Package 3 concluiu a adocao do prefixo `pbq-`.
 
 ## Decisoes Tecnicas
 
 - Sufixo `-custom` reserva um namespace que o PBQ nunca usa; e exigido apenas na criacao, nao no update (preserva skills locais como `merge-maxcore`).
 - Wrappers de referencia sao gravados pelo CLI, nao pelo agente, para manter o formato exato reconhecido por `localSkillReference`.
-- Nome `create-skill-pbq` mantido como pedido pelo usuario; o sufixo `-pbq` o diferencia do `skill-creator` generico.
+- Package 3 adotou `pbq-create-skill` e `pbq-<nome>-custom`. O CLI tambem aceita `<nome>-custom` na criacao e acrescenta o prefixo. O update conserva skills custom ja existentes em seus caminhos.
 - Azure Boards nao configurado neste repositorio: `pbq azure-links pending` nao se aplica.
 
 ## Sensores Executados
+
+- 2026-12-12 Package 3 contract-check independente com exit 0 e acceptance-check independente com Score 1. `npm-run-test` e `pbq-analyze` passaram.
 
 - 2026-11-28 Package 2 acceptance-check independente via `pbq package close`: `npm-run-test` e `pbq-analyze` exit 0, Score 1, 0 violacoes.
 - 2026-11-28 Package 2: mutacao (fallback `-custom` desligado) fez o teste falhar ao procurar `.cursor/commands/sgn-custom.md`; revertida.

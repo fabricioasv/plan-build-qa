@@ -236,28 +236,28 @@ Reverter fixture.
     ".plan-build-qa/specs/README.md",
     ".plan-build-qa/bugs/README.md",
     ".plan-build-qa/sensors.json",
-    ".claude/skills/spec/SKILL.md",
-    ".claude/skills/sensor/SKILL.md",
-    ".claude/skills/roadmap/SKILL.md",
-    ".claude/skills/constitution/SKILL.md",
-    ".claude/skills/implement/SKILL.md",
-    ".claude/skills/test/SKILL.md",
-    ".claude/skills/analyze/SKILL.md",
-    ".claude/skills/bug/SKILL.md",
-    ".claude/skills/retro/SKILL.md",
-    ".claude/skills/backlog-sync/SKILL.md",
-    ".claude/skills/create-skill-pbq/SKILL.md",
-    ".agents/skills/spec/SKILL.md",
-    ".agents/skills/sensor/SKILL.md",
-    ".agents/skills/roadmap/SKILL.md",
-    ".agents/skills/constitution/SKILL.md",
-    ".agents/skills/implement/SKILL.md",
-    ".agents/skills/test/SKILL.md",
-    ".agents/skills/analyze/SKILL.md",
-    ".agents/skills/bug/SKILL.md",
-    ".agents/skills/retro/SKILL.md",
-    ".agents/skills/backlog-sync/SKILL.md",
-    ".agents/skills/create-skill-pbq/SKILL.md"
+    ".claude/skills/pbq-spec/SKILL.md",
+    ".claude/skills/pbq-sensor/SKILL.md",
+    ".claude/skills/pbq-roadmap/SKILL.md",
+    ".claude/skills/pbq-constitution/SKILL.md",
+    ".claude/skills/pbq-implement/SKILL.md",
+    ".claude/skills/pbq-test/SKILL.md",
+    ".claude/skills/pbq-analyze/SKILL.md",
+    ".claude/skills/pbq-bug/SKILL.md",
+    ".claude/skills/pbq-retro/SKILL.md",
+    ".claude/skills/pbq-backlog-sync/SKILL.md",
+    ".claude/skills/pbq-create-skill/SKILL.md",
+    ".agents/skills/pbq-spec/SKILL.md",
+    ".agents/skills/pbq-sensor/SKILL.md",
+    ".agents/skills/pbq-roadmap/SKILL.md",
+    ".agents/skills/pbq-constitution/SKILL.md",
+    ".agents/skills/pbq-implement/SKILL.md",
+    ".agents/skills/pbq-test/SKILL.md",
+    ".agents/skills/pbq-analyze/SKILL.md",
+    ".agents/skills/pbq-bug/SKILL.md",
+    ".agents/skills/pbq-retro/SKILL.md",
+    ".agents/skills/pbq-backlog-sync/SKILL.md",
+    ".agents/skills/pbq-create-skill/SKILL.md"
   ];
 
   for (const file of required) {
@@ -294,11 +294,11 @@ Reverter fixture.
   assert.match(analyzeInvalid.stdout, /Violations:/);
   assert.match(analyzeInvalid.stdout, /Nenhuma spec encontrada na tabela do roadmap/);
 
-  const specSkill = await readFile(path.join(root, ".claude/skills/spec/SKILL.md"), "utf8");
+  const specSkill = await readFile(path.join(root, ".claude/skills/pbq-spec/SKILL.md"), "utf8");
   assert.match(specSkill, /roadmap\.md/);
-  const codexSpecSkill = await readFile(path.join(root, ".agents/skills/spec/SKILL.md"), "utf8");
-  const templateSpecSkill = await readFile(path.join(cliDir, "templates/adapters/skills/spec/SKILL.md"), "utf8");
-  assert.match(codexSpecSkill, /\.claude\/skills\/spec\/SKILL\.md/);
+  const codexSpecSkill = await readFile(path.join(root, ".agents/skills/pbq-spec/SKILL.md"), "utf8");
+  const templateSpecSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-spec/SKILL.md"), "utf8");
+  assert.match(codexSpecSkill, /\.claude\/skills\/pbq-spec\/SKILL\.md/);
   for (const content of [specSkill, templateSpecSkill]) {
     assert.match(content, /spec-YYMMDD-hex-name/, "spec skill deve orientar o novo padrao de ID");
     assert.match(content, /Legacy `spec-NNN-name`/, "spec skill deve documentar compatibilidade legado");
@@ -309,18 +309,18 @@ Reverter fixture.
   }
 
   // spec-011 package-2: implement delega verificacao a test (nao roda pbq package close direto)
-  const codexImplementSkill = await readFile(path.join(cliDir, "templates/adapters/skills/implement/SKILL.md"), "utf8");
+  const codexImplementSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-implement/SKILL.md"), "utf8");
   assert.doesNotMatch(codexImplementSkill, /pbq package close/, "implement skill deve delegar verificacao, nao citar pbq package close");
-  assert.match(codexImplementSkill, /[Dd]elegate verification to the .test. skill/, "implement skill deve delegar a test");
+  assert.match(codexImplementSkill, /[Dd]elegate verification to the .pbq-test. skill/, "implement skill deve delegar a test");
 
-  const claudeTestSkill = await readFile(path.join(root, ".claude/skills/test/SKILL.md"), "utf8");
+  const claudeTestSkill = await readFile(path.join(root, ".claude/skills/pbq-test/SKILL.md"), "utf8");
   assert.match(claudeTestSkill, /NEVER.*missing sensor evidence as success/);
   // spec-011 package-2: test skill expoe os dois modos do gate independente
   assert.match(claudeTestSkill, /contract-check/, "test skill deve documentar o modo contract-check");
   assert.match(claudeTestSkill, /acceptance-check/, "test skill deve documentar o modo acceptance-check");
-  const codexTestSkill = await readFile(path.join(root, ".agents/skills/test/SKILL.md"), "utf8");
-  const templateTestSkill = await readFile(path.join(cliDir, "templates/adapters/skills/test/SKILL.md"), "utf8");
-  assert.match(codexTestSkill, /\.claude\/skills\/test\/SKILL\.md/);
+  const codexTestSkill = await readFile(path.join(root, ".agents/skills/pbq-test/SKILL.md"), "utf8");
+  const templateTestSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-test/SKILL.md"), "utf8");
+  assert.match(codexTestSkill, /\.claude\/skills\/pbq-test\/SKILL\.md/);
   for (const content of [claudeTestSkill, templateTestSkill]) {
     assert.match(content, /required global sensor/, "test skill deve exigir registry para global");
     assert.match(content, /Scope: local.*Scope: package/s, "test skill deve aceitar local/package sem registry global");
@@ -328,7 +328,7 @@ Reverter fixture.
   }
 
   // spec-014 package-3: sensor skill deve documentar fluxo recomendado e exemplos
-  const claudeSensorSkill = await readFile(path.join(root, ".claude/skills/sensor/SKILL.md"), "utf8");
+  const claudeSensorSkill = await readFile(path.join(root, ".claude/skills/pbq-sensor/SKILL.md"), "utf8");
   assert.match(claudeSensorSkill, /pbq sensor suggest/, "claude sensor skill deve citar pbq sensor suggest");
   assert.match(claudeSensorSkill, /sonar|Makefile|scripts\//, "claude sensor skill deve citar exemplo concreto");
   assert.match(claudeSensorSkill, /non-zero exit code/, "claude sensor skill deve preservar regra de exit code");
@@ -337,10 +337,10 @@ Reverter fixture.
   assert.match(claudeSensorSkill, /--from-catalog/, "claude sensor skill deve citar --from-catalog");
   assert.match(claudeSensorSkill, /phase/, "claude sensor skill deve documentar campo phase");
 
-  const codexSensorSkill = await readFile(path.join(root, ".agents/skills/sensor/SKILL.md"), "utf8");
-  assert.match(codexSensorSkill, /\.claude\/skills\/sensor\/SKILL\.md/, "codex deve referenciar a skill Claude");
+  const codexSensorSkill = await readFile(path.join(root, ".agents/skills/pbq-sensor/SKILL.md"), "utf8");
+  assert.match(codexSensorSkill, /\.claude\/skills\/pbq-sensor\/SKILL\.md/, "codex deve referenciar a skill Claude");
 
-  const templateSensorSkill = await readFile(path.join(cliDir, "templates/adapters/skills/sensor/SKILL.md"), "utf8");
+  const templateSensorSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-sensor/SKILL.md"), "utf8");
   assert.match(templateSensorSkill, /pbq sensor suggest/, "template sensor skill deve citar pbq sensor suggest");
   assert.match(templateSensorSkill, /sonar|Makefile|scripts\//, "template sensor skill deve citar exemplo concreto");
   assert.match(templateSensorSkill, /non-zero exit code/, "template sensor skill deve preservar regra de exit code");
@@ -355,54 +355,54 @@ Reverter fixture.
   }
 
   // spec-015 package-1: analyze skill deve ser instalada e conter termos-chave
-  const claudeAnalyzeSkill = await readFile(path.join(root, ".claude/skills/analyze/SKILL.md"), "utf8");
+  const claudeAnalyzeSkill = await readFile(path.join(root, ".claude/skills/pbq-analyze/SKILL.md"), "utf8");
   assert.match(claudeAnalyzeSkill, /pbq analyze/, "claude analyze skill deve citar pbq analyze");
   assert.match(claudeAnalyzeSkill, /[Vv]iolations/, "claude analyze skill deve orientar sobre violations");
   assert.match(claudeAnalyzeSkill, /--strict/, "claude analyze skill deve mencionar --strict");
 
-  const codexAnalyzeSkill = await readFile(path.join(root, ".agents/skills/analyze/SKILL.md"), "utf8");
-  assert.match(codexAnalyzeSkill, /\.claude\/skills\/analyze\/SKILL\.md/);
+  const codexAnalyzeSkill = await readFile(path.join(root, ".agents/skills/pbq-analyze/SKILL.md"), "utf8");
+  assert.match(codexAnalyzeSkill, /\.claude\/skills\/pbq-analyze\/SKILL\.md/);
 
-  const templateAnalyzeSkill = await readFile(path.join(cliDir, "templates/adapters/skills/analyze/SKILL.md"), "utf8");
+  const templateAnalyzeSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-analyze/SKILL.md"), "utf8");
   assert.match(templateAnalyzeSkill, /pbq analyze/, "template analyze skill deve citar pbq analyze");
   assert.match(templateAnalyzeSkill, /[Vv]iolations/, "template analyze skill deve orientar sobre violations");
 
   // spec-023 package-1: bug skill e templates devem ser instalados
-  const claudeBugSkill = await readFile(path.join(root, ".claude/skills/bug/SKILL.md"), "utf8");
-  assert.match(claudeBugSkill, /\/bug/, "claude bug skill deve mencionar /bug");
+  const claudeBugSkill = await readFile(path.join(root, ".claude/skills/pbq-bug/SKILL.md"), "utf8");
+  assert.match(claudeBugSkill, /\/pbq-bug/, "claude bug skill deve mencionar /pbq-bug");
   assert.match(claudeBugSkill, /\.plan-build-qa\/bugs\/bug-YYMMDD-hex-slug\/bug\.md/, "claude bug skill deve orientar bug.md");
   assert.match(claudeBugSkill, /Legacy `bug-NNN-slug`/, "claude bug skill deve documentar compatibilidade legado");
   assert.match(claudeBugSkill, /progress\.md/, "claude bug skill deve orientar progress.md");
   assert.match(claudeBugSkill, /Investigacao/, "claude bug skill deve exigir Investigacao");
   assert.match(claudeBugSkill, /Do not edit product code/, "claude bug skill nao deve implementar correcao");
   assert.match(claudeBugSkill, /apply patches/, "claude bug skill deve proibir patches");
-  assert.match(claudeBugSkill, /\/implement/, "claude bug skill deve encaminhar correcao para implement");
-  assert.match(claudeBugSkill, /\/test/, "claude bug skill deve encaminhar validacao para test");
+  assert.match(claudeBugSkill, /\/pbq-implement/, "claude bug skill deve encaminhar correcao para implement");
+  assert.match(claudeBugSkill, /\/pbq-test/, "claude bug skill deve encaminhar validacao para test");
   assert.match(claudeBugSkill, /offer to open a spec\/package/, "claude bug skill nao deve oferecer abertura de spec");
-  assert.match(claudeBugSkill, /Do not end with a question offering to open a spec\/package, forward to `\/implement`, run `\/test`, or continue the workflow/, "claude bug skill nao deve perguntar continuidade para implement/test");
+  assert.match(claudeBugSkill, /Do not end with a question offering to open a spec\/package, forward to `\/pbq-implement`, run `\/pbq-test`, or continue the workflow/, "claude bug skill nao deve perguntar continuidade para implement/test");
   assert.doesNotMatch(claudeBugSkill, /Fill the three required sections/, "claude bug skill nao deve executar Correcao/Teste");
-  assert.doesNotMatch(claudeBugSkill, /create or link a spec\/package/, "claude bug skill nao deve criar spec/package durante /bug");
+  assert.doesNotMatch(claudeBugSkill, /create or link a spec\/package/, "claude bug skill nao deve criar spec/package durante /pbq-bug");
 
-  const codexBugSkill = await readFile(path.join(root, ".agents/skills/bug/SKILL.md"), "utf8");
-  assert.match(codexBugSkill, /\.claude\/skills\/bug\/SKILL\.md/);
+  const codexBugSkill = await readFile(path.join(root, ".agents/skills/pbq-bug/SKILL.md"), "utf8");
+  assert.match(codexBugSkill, /\.claude\/skills\/pbq-bug\/SKILL\.md/);
 
-  const templateBugSkill = await readFile(path.join(cliDir, "templates/adapters/skills/bug/SKILL.md"), "utf8");
+  const templateBugSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-bug/SKILL.md"), "utf8");
   assert.match(templateBugSkill, /\.plan-build-qa\/bugs\/bug-YYMMDD-hex-slug\/bug\.md/, "template bug skill deve orientar bug.md");
   assert.match(templateBugSkill, /Legacy `bug-NNN-slug`/, "template bug skill deve documentar compatibilidade legado");
   assert.match(templateBugSkill, /Investigacao/, "template bug skill deve exigir Investigacao");
   assert.match(templateBugSkill, /Do not edit product code/, "template bug skill nao deve implementar correcao");
-  assert.match(templateBugSkill, /\/implement/, "template bug skill deve encaminhar correcao para implement");
-  assert.match(templateBugSkill, /\/test/, "template bug skill deve encaminhar validacao para test");
+  assert.match(templateBugSkill, /\/pbq-implement/, "template bug skill deve encaminhar correcao para implement");
+  assert.match(templateBugSkill, /\/pbq-test/, "template bug skill deve encaminhar validacao para test");
   assert.match(templateBugSkill, /offer to open a spec\/package/, "template bug skill nao deve oferecer abertura de spec");
-  assert.match(templateBugSkill, /Do not end with a question offering to open a spec\/package, forward to `\/implement`, run `\/test`, or continue the workflow/, "template bug skill nao deve perguntar continuidade para implement/test");
+  assert.match(templateBugSkill, /Do not end with a question offering to open a spec\/package, forward to `\/pbq-implement`, run `\/pbq-test`, or continue the workflow/, "template bug skill nao deve perguntar continuidade para implement/test");
 
   const bugTemplate = await readFile(path.join(root, ".plan-build-qa/harness/templates/bug.md"), "utf8");
   assert.match(bugTemplate, /^## Investigacao$/m, "bug.md deve conter secao Investigacao");
   assert.match(bugTemplate, /^## Correcao$/m, "bug.md deve conter secao Correcao");
   assert.match(bugTemplate, /^## Teste$/m, "bug.md deve conter secao Teste");
   assert.match(bugTemplate, /passos objetivos para reproduzir/, "bug.md deve exigir reproducao objetiva");
-  assert.match(bugTemplate, /preenchido a partir de `\/implement`/, "bug.md deve tratar Correcao como registro externo");
-  assert.match(bugTemplate, /preenchido a partir de `\/test`/, "bug.md deve tratar Teste como registro externo");
+  assert.match(bugTemplate, /preenchido a partir de `\/pbq-implement`/, "bug.md deve tratar Correcao como registro externo");
+  assert.match(bugTemplate, /preenchido a partir de `\/pbq-test`/, "bug.md deve tratar Teste como registro externo");
   assert.match(bugTemplate, /rollback/, "bug.md deve exigir rollback");
 
   // spec-261118-1bb3: specs e bugs avaliam testes unitarios, integracao e e2e
@@ -410,12 +410,12 @@ Reverter fixture.
   assert.match(bugTemplate, /\| Unitario \|[\s\S]*\| Integracao \|[\s\S]*\| E2E \|/, "bug.md deve avaliar unitario, integracao e e2e");
   assert.match(bugTemplate, /teste de regressao que reproduza o bug e falhe antes da correcao/, "bug.md deve exigir teste de regressao");
   assert.match(bugTemplate, /exige justificativa explicita/, "bug.md deve exigir justificativa para dispensar regressao");
-  assert.match(bugTemplate, /`\/bug` nao escreve testes/, "bug.md nao deve mandar /bug escrever testes");
+  assert.match(bugTemplate, /`\/pbq-bug` nao escreve testes/, "bug.md nao deve mandar /pbq-bug escrever testes");
   assert.ok(bugTemplate.indexOf("## Estrategia de Testes") < bugTemplate.indexOf("## Correcao"), "Estrategia de Testes deve vir antes de Correcao");
   for (const content of [claudeBugSkill, templateBugSkill]) {
     assert.match(content, /\*\*REQUIRED\*\*: fill `## Estrategia de Testes` in `bug\.md`/, "bug skill deve exigir Estrategia de Testes");
     assert.match(content, /regression test that reproduces the bug and fails before the fix/, "bug skill deve exigir teste de regressao");
-    assert.match(content, /`\/bug` never writes tests/, "bug skill nao deve escrever testes");
+    assert.match(content, /`\/pbq-bug` never writes tests/, "bug skill nao deve escrever testes");
   }
   assert.equal(templateBugSkill, claudeBugSkill, "template bug skill deve ser identica a instalada");
 
@@ -431,22 +431,22 @@ Reverter fixture.
   assert.equal(templateSpecSkill, specSkill, "template spec skill deve ser identica a instalada");
 
   // spec-260921-7a1b package-6: skill retro deve ser instalada nos 3 adapters, identica, sem editar constitution/sensores
-  const claudeRetroSkill = await readFile(path.join(root, ".claude/skills/retro/SKILL.md"), "utf8");
-  assert.match(claudeRetroSkill, /\/retro/, "claude retro skill deve mencionar /retro");
+  const claudeRetroSkill = await readFile(path.join(root, ".claude/skills/pbq-retro/SKILL.md"), "utf8");
+  assert.match(claudeRetroSkill, /\/pbq-retro/, "claude retro skill deve mencionar /pbq-retro");
   assert.match(claudeRetroSkill, /pbq analyze/, "claude retro skill deve orientar rodar pbq analyze");
   assert.match(claudeRetroSkill, /NEVER\*\* edit `\.plan-build-qa\/constitution\/`/, "claude retro skill nao pode editar constitution diretamente");
   assert.match(claudeRetroSkill, /revisar.*incrementar.*excluir|excluir.*incrementar.*revisar/s, "claude retro skill deve classificar achados em revisar/incrementar/excluir");
-  assert.match(claudeRetroSkill, /`\/constitution`|`\/sensor`/, "claude retro skill deve encaminhar aplicacao para outras skills");
+  assert.match(claudeRetroSkill, /`\/pbq-constitution`|`\/pbq-sensor`/, "claude retro skill deve encaminhar aplicacao para outras skills");
 
-  const codexRetroSkill = await readFile(path.join(root, ".agents/skills/retro/SKILL.md"), "utf8");
-  assert.match(codexRetroSkill, /\.claude\/skills\/retro\/SKILL\.md/);
+  const codexRetroSkill = await readFile(path.join(root, ".agents/skills/pbq-retro/SKILL.md"), "utf8");
+  assert.match(codexRetroSkill, /\.claude\/skills\/pbq-retro\/SKILL\.md/);
 
-  const templateRetroSkill = await readFile(path.join(cliDir, "templates/adapters/skills/retro/SKILL.md"), "utf8");
+  const templateRetroSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-retro/SKILL.md"), "utf8");
   assert.equal(templateRetroSkill, claudeRetroSkill, "template retro skill deve ser identica a instalada");
 
   // backlog-sync deve verificar MCP antes do arquivamento e apontar para o OVERVIEW
   // quando indisponivel, sem duplicar instrucoes de configuracao na skill.
-  const claudeBacklogSyncSkill = await readFile(path.join(root, ".claude/skills/backlog-sync/SKILL.md"), "utf8");
+  const claudeBacklogSyncSkill = await readFile(path.join(root, ".claude/skills/pbq-backlog-sync/SKILL.md"), "utf8");
   for (const rule of ["--archive", "--apply", "explicit, item-by-item confirmation", "Do not perform a test write",
     "Only after the MCP confirms success with an id/link", "Preserve the local folders", "Configurar o backlog-sync",
     "planned specs never started", "Exclude active work", "Skip archived items", "another tracker MCP"]) {
@@ -454,10 +454,10 @@ Reverter fixture.
   }
   assert.doesNotMatch(claudeBacklogSyncSkill, /@azure-devops\/mcp|--authentication|ado_mcp_project/, "skill nao deve conter instrucoes de setup");
 
-  const codexBacklogSyncSkill = await readFile(path.join(root, ".agents/skills/backlog-sync/SKILL.md"), "utf8");
-  assert.match(codexBacklogSyncSkill, /\.claude\/skills\/backlog-sync\/SKILL\.md/);
+  const codexBacklogSyncSkill = await readFile(path.join(root, ".agents/skills/pbq-backlog-sync/SKILL.md"), "utf8");
+  assert.match(codexBacklogSyncSkill, /\.claude\/skills\/pbq-backlog-sync\/SKILL\.md/);
 
-  const templateBacklogSyncSkill = await readFile(path.join(cliDir, "templates/adapters/skills/backlog-sync/SKILL.md"), "utf8");
+  const templateBacklogSyncSkill = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-backlog-sync/SKILL.md"), "utf8");
   assert.equal(templateBacklogSyncSkill, claudeBacklogSyncSkill, "template backlog-sync skill deve ser identica a instalada");
 
   const bugProgressTemplate = await readFile(path.join(root, ".plan-build-qa/harness/templates/bug-progress.md"), "utf8");
@@ -1769,8 +1769,8 @@ Nenhum.
 
   // Update substitui arquivos gerenciados diferentes no original.
   await writeFile(path.join(root, ".plan-build-qa/OVERVIEW.md"), "conteudo customizado que deve ser substituido\n");
-  await writeFile(path.join(root, ".claude/skills/constitution/SKILL.md"), "custom constitution skill\n");
-  await rm(path.join(root, ".agents/skills/roadmap/SKILL.md"), { force: true });
+  await writeFile(path.join(root, ".claude/skills/pbq-constitution/SKILL.md"), "custom constitution skill\n");
+  await rm(path.join(root, ".agents/skills/pbq-roadmap/SKILL.md"), { force: true });
   const update = spawnSync(process.execPath, [cli, "update", root, "--agents", "claude,codex"], {
     encoding: "utf8"
   });
@@ -1779,11 +1779,11 @@ Nenhum.
   // spec-017 package-1: convite ao catalogo no fim de update
   assert.match(update.stdout, /sensores no catalogo/, "update deve imprimir convite ao catalogo");
   assert.equal(
-    await readFile(path.join(root, ".claude/skills/constitution/SKILL.md"), "utf8"),
-    await readFile(path.join(cliDir, "templates/adapters/skills/constitution/SKILL.md"), "utf8")
+    await readFile(path.join(root, ".claude/skills/pbq-constitution/SKILL.md"), "utf8"),
+    await readFile(path.join(cliDir, "templates/adapters/skills/pbq-constitution/SKILL.md"), "utf8")
   );
-  assert.equal(existsSync(path.join(root, ".claude/skills/constitution/SKILL.md.pbq-new")), false);
-  assert.ok(existsSync(path.join(root, ".agents/skills/roadmap/SKILL.md")));
+  assert.equal(existsSync(path.join(root, ".claude/skills/pbq-constitution/SKILL.md.pbq-new")), false);
+  assert.ok(existsSync(path.join(root, ".agents/skills/pbq-roadmap/SKILL.md")));
   // OVERVIEW.md deve ter sido substituido (nao preservado como custom)
   const overviewAfterUpdate = await readFile(path.join(root, ".plan-build-qa/OVERVIEW.md"), "utf8");
   assert.match(overviewAfterUpdate, /mermaid/, "OVERVIEW.md deve ter sido substituido pelo update, nao preservado");
@@ -1960,9 +1960,9 @@ Nenhum.
       process.execPath, [cli, "init", cursorRoot, "--agents", "claude,cursor"], { encoding: "utf8" }
     );
     assert.equal(initCursor.status, 0, initCursor.stderr || initCursor.stdout);
-    assert.ok(existsSync(path.join(cursorRoot, ".claude/skills/spec/SKILL.md")), "cursor: claude skill deve existir");
-    assert.equal(existsSync(path.join(cursorRoot, ".agents/skills/spec/SKILL.md")), false, "claude+cursor nao precisa de .agents/skills");
-    assert.ok(existsSync(path.join(cursorRoot, ".cursor/commands/spec.md")), "cursor: comando /spec deve existir em .cursor/commands");
+    assert.ok(existsSync(path.join(cursorRoot, ".claude/skills/pbq-spec/SKILL.md")), "cursor: claude skill deve existir");
+    assert.equal(existsSync(path.join(cursorRoot, ".agents/skills/pbq-spec/SKILL.md")), false, "claude+cursor nao precisa de .agents/skills");
+    assert.ok(existsSync(path.join(cursorRoot, ".cursor/commands/pbq-spec.md")), "cursor: comando /pbq-spec deve existir em .cursor/commands");
     assert.equal(existsSync(path.join(cursorRoot, ".cursor/commands/nao-existe.md")), false);
 
     const manifestCursor = JSON.parse(await readFile(path.join(cursorRoot, ".plan-build-qa/manifest.json"), "utf8"));
@@ -1972,10 +1972,10 @@ Nenhum.
       process.execPath, [cli, "update", cursorRoot, "--agents", "claude"], { encoding: "utf8" }
     );
     assert.equal(updateDropCursor.status, 0, updateDropCursor.stderr || updateDropCursor.stdout);
-    assert.match(updateDropCursor.stdout, /Agent file removed.*\.cursor\/commands\/spec\.md/, "update deve remover comando cursor ao tirar cursor de --agents");
-    assert.equal(existsSync(path.join(cursorRoot, ".cursor/commands/spec.md")), false, "arquivo cursor nao customizado deve ser removido");
-    assert.equal(existsSync(path.join(cursorRoot, ".agents/skills/spec/SKILL.md")), false, "agents/skills tambem deve sumir quando nem codex nem cursor sao selecionados");
-    assert.ok(existsSync(path.join(cursorRoot, ".claude/skills/spec/SKILL.md")), "claude skill deve permanecer");
+    assert.match(updateDropCursor.stdout, /Agent file removed.*\.cursor\/commands\/pbq-spec\.md/, "update deve remover comando cursor ao tirar cursor de --agents");
+    assert.equal(existsSync(path.join(cursorRoot, ".cursor/commands/pbq-spec.md")), false, "arquivo cursor nao customizado deve ser removido");
+    assert.equal(existsSync(path.join(cursorRoot, ".agents/skills/pbq-spec/SKILL.md")), false, "agents/skills tambem deve sumir quando nem codex nem cursor sao selecionados");
+    assert.ok(existsSync(path.join(cursorRoot, ".claude/skills/pbq-spec/SKILL.md")), "claude skill deve permanecer");
   } finally {
     await rm(cursorRoot, { recursive: true, force: true });
   }
@@ -1991,11 +1991,11 @@ Nenhum.
     ["cursor", "claude", "codex"], ["cursor", "codex", "claude"]
   ];
   const skillPaths = {
-    claude: ".claude/skills/spec/SKILL.md",
-    codex: ".agents/skills/spec/SKILL.md",
-    cursor: ".cursor/commands/spec.md"
+    claude: ".claude/skills/pbq-spec/SKILL.md",
+    codex: ".agents/skills/pbq-spec/SKILL.md",
+    cursor: ".cursor/commands/pbq-spec.md"
   };
-  const canonicalSpec = await readFile(path.join(cliDir, "templates/adapters/skills/spec/SKILL.md"), "utf8");
+  const canonicalSpec = await readFile(path.join(cliDir, "templates/adapters/skills/pbq-spec/SKILL.md"), "utf8");
   for (const selection of selections) {
     const selectionRoot = await mkdtemp(path.join(tmpdir(), "pbq-agent-priority-"));
     try {
@@ -2014,7 +2014,7 @@ Nenhum.
           assert.ok(content.includes(skillPaths[primary]), `${selected}: ${agent} referencia ${primary}`);
           assert.doesNotMatch(content, /Sensor scope in contracts/, `${selected}: ${agent} nao duplica conteudo`);
           if (agent === "codex" || agent === "claude") {
-            assert.match(content, /^---\r?\nname: spec\r?\n/, `${selected}: referencia ${agent} preserva frontmatter`);
+            assert.match(content, /^---\r?\nname: pbq-spec\r?\n/, `${selected}: referencia ${agent} preserva frontmatter`);
           }
         }
       }
@@ -2042,7 +2042,7 @@ Nenhum.
           else {
             assert.ok(content.includes(skillPaths[primary]), `${selected}: update referencia ${primary}`);
             if (agent === "codex" || agent === "claude") {
-              assert.match(content, /^---\r?\nname: spec\r?\n/, `${selected}: update preserva frontmatter de ${agent}`);
+              assert.match(content, /^---\r?\nname: pbq-spec\r?\n/, `${selected}: update preserva frontmatter de ${agent}`);
             }
           }
         }
@@ -2091,7 +2091,7 @@ Nenhum.
       assert.equal(await readFile(primaryPath, "utf8"), custom, "changing primary must resolve the old wrapper");
       assert.deepEqual(await readFile(path.join(path.dirname(primaryPath), "local-demo/data.bin")), binary);
     }
-    const managed = path.join(localRoot, ".claude/skills/spec/SKILL.md");
+    const managed = path.join(localRoot, ".claude/skills/pbq-spec/SKILL.md");
     await writeFile(codexPath, "divergent local instructions");
     result = runLocal(["update"]);
     assert.equal(result.status, 0, result.stderr);
@@ -2193,25 +2193,27 @@ Nenhum.
 
   // Custom project skills: pbq skill create/sync keep the primary/reference layout.
   {
-    const adapterSkills = JSON.parse((await readFile(cli, "utf8")).match(/const ADAPTER_SKILLS = (\[[^\]]*\]);/)[1]);
-    assert.ok(adapterSkills.includes("create-skill-pbq"), "create-skill-pbq is a PBQ skill");
+    const adapterRoot = path.join(cliDir, "templates/adapters/skills");
+    const adapterSkills = (await readdir(adapterRoot)).filter((name) => existsSync(path.join(adapterRoot, name, "SKILL.md")));
+    assert.ok(adapterSkills.includes("pbq-create-skill"), "pbq-create-skill is a PBQ skill");
+    assert.ok(adapterSkills.every((skill) => skill.startsWith("pbq-")), "all PBQ skills use the prefix");
     assert.deepEqual(adapterSkills.filter((skill) => skill.endsWith("-custom")), [], "-custom namespace is reserved for projects");
     const skillCases = [
-      { selection: "codex,claude", primary: ".agents/skills/report-custom/SKILL.md", references: [".claude/skills/report-custom/SKILL.md"] },
-      { selection: "cursor,codex", primary: ".cursor/commands/report-custom.md", references: [".agents/skills/report-custom/SKILL.md"] }
+      { selection: "codex,claude", primary: ".agents/skills/pbq-report-custom/SKILL.md", references: [".claude/skills/pbq-report-custom/SKILL.md"] },
+      { selection: "cursor,codex", primary: ".cursor/commands/pbq-report-custom.md", references: [".agents/skills/pbq-report-custom/SKILL.md"] }
     ];
     for (const { selection, primary, references } of skillCases) {
       const customRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-skill-"));
       try {
         const setup = spawnSync(process.execPath, [cli, "init", customRoot, "--agents", selection], { encoding: "utf8" });
         assert.equal(setup.status, 0, setup.stderr || setup.stdout);
-        for (const agentPath of [primary.replace("report-custom", "create-skill-pbq"), ...references.map((r) => r.replace("report-custom", "create-skill-pbq"))]) {
-          assert.ok(existsSync(path.join(customRoot, agentPath)), `create-skill-pbq installed: ${agentPath}`);
+        for (const agentPath of [primary.replace("pbq-report-custom", "pbq-create-skill"), ...references.map((r) => r.replace("pbq-report-custom", "pbq-create-skill"))]) {
+          assert.ok(existsSync(path.join(customRoot, agentPath)), `pbq-create-skill installed: ${agentPath}`);
         }
         const skill = (...extra) => spawnSync(process.execPath, [cli, "skill", ...extra, "--path", customRoot], { encoding: "utf8" });
         const all = [primary, ...references];
         const description = "Gera relatorio: semanal #1";
-        const dry = skill("create", "report-custom", "--description", description, "--dry-run");
+        const dry = skill("create", "pbq-report-custom", "--description", description, "--dry-run");
         assert.equal(dry.status, 0, dry.stderr);
         assert.match(dry.stdout, new RegExp(primary.replace(/[.]/g, "\\.")));
         for (const relative of all) assert.equal(existsSync(path.join(customRoot, relative)), false, "dry-run writes nothing");
@@ -2219,24 +2221,24 @@ Nenhum.
           [["create", "report", "--description", "x"], "missing -custom suffix"],
           [["create", "Report-Custom", "--description", "x"], "uppercase name"],
           [["create", "report--custom", "--description", "x"], "invalid kebab-case"],
-          [["create", "report-custom"], "missing description"],
-          [["create", "report-custom", "--description", "a\nb"], "multiline description"]
+          [["create", "pbq-report-custom"], "missing description"],
+          [["create", "pbq-report-custom", "--description", "a\nb"], "multiline description"]
         ]) {
           const rejected = skill(...args);
           assert.notEqual(rejected.status, 0, label);
           for (const relative of all) assert.equal(existsSync(path.join(customRoot, relative)), false, `${label} writes nothing`);
         }
-        const created = skill("create", "report-custom", "--description", description);
+        const created = skill("create", selection.startsWith("cursor") ? "pbq-report-custom" : "report-custom", "--description", description);
         assert.equal(created.status, 0, created.stderr || created.stdout);
         const primaryContent = await readFile(path.join(customRoot, primary), "utf8");
-        assert.match(primaryContent, /^---\nname: report-custom\ndescription: "Gera relatorio: semanal #1"\n---\n/, "quoted YAML description");
+        assert.match(primaryContent, /^---\nname: pbq-report-custom\ndescription: "Gera relatorio: semanal #1"\n---\n/, "quoted YAML description");
         assert.match(primaryContent, /## Fluxo/);
         for (const relative of references) {
           const reference = await readFile(path.join(customRoot, relative), "utf8");
-          assert.ok(reference.includes(`Execute a skill \`report-custom\` deste projeto conforme \`${primary}\`.`), "reference points to primary");
+          assert.ok(reference.includes(`Execute a skill \`pbq-report-custom\` deste projeto conforme \`${primary}\`.`), "reference points to primary");
           assert.ok(!reference.includes("## Fluxo"), "reference carries no body");
         }
-        const duplicate = skill("create", "report-custom", "--description", "other");
+        const duplicate = skill("create", "pbq-report-custom", "--description", "other");
         assert.notEqual(duplicate.status, 0, "existing skill is rejected");
         assert.equal(await readFile(path.join(customRoot, primary), "utf8"), primaryContent, "existing skill untouched");
         // Update keeps treating the wrappers as references, not divergent copies.
@@ -2267,19 +2269,55 @@ Nenhum.
       const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
       delete manifest.agents;
       await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
-      const rejected = spawnSync(process.execPath, [cli, "skill", "create", "report-custom", "--description", "x", "--path", noAgentsRoot], { encoding: "utf8" });
+      const rejected = spawnSync(process.execPath, [cli, "skill", "create", "pbq-report-custom", "--description", "x", "--path", noAgentsRoot], { encoding: "utf8" });
       assert.notEqual(rejected.status, 0, "manifest without agents is rejected");
       assert.match(rejected.stderr + rejected.stdout, /pbq update/);
       manifest.agents = ["codex"];
       await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
-      const reservedWord = spawnSync(process.execPath, [cli, "skill", "create", "flag-custom", "--description", "true", "--path", noAgentsRoot], { encoding: "utf8" });
+      const reservedWord = spawnSync(process.execPath, [cli, "skill", "create", "pbq-flag-custom", "--description", "true", "--path", noAgentsRoot], { encoding: "utf8" });
       assert.equal(reservedWord.status, 0, reservedWord.stderr || reservedWord.stdout);
-      assert.match(await readFile(path.join(noAgentsRoot, ".agents/skills/flag-custom/SKILL.md"), "utf8"), /^description: "true"$/m, "YAML literals stay strings");
+      assert.match(await readFile(path.join(noAgentsRoot, ".agents/skills/pbq-flag-custom/SKILL.md"), "utf8"), /^description: "true"$/m, "YAML literals stay strings");
       await rm(path.join(noAgentsRoot, ".agents"), { recursive: true, force: true });
       for (const directory of [".claude", ".agents", ".cursor"]) assert.equal(existsSync(path.join(noAgentsRoot, directory)), false);
     } finally {
       await rm(noAgentsRoot, { recursive: true, force: true });
     }
+  }
+
+  const legacySkillRoot = await mkdtemp(path.join(tmpdir(), "pbq-legacy-skill-"));
+  try {
+    const runInstall = (...args) => spawnSync(process.execPath, [cli, args[0], legacySkillRoot, ...args.slice(1)], { encoding: "utf8" });
+    const setup = runInstall("init", "--agents", "claude,codex,cursor");
+    assert.equal(setup.status, 0, setup.stderr || setup.stdout);
+    const manifestPath = path.join(legacySkillRoot, ".plan-build-qa/manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    const managed = ".claude/skills/spec/SKILL.md";
+    const customized = ".cursor/commands/spec.md";
+    const local = ".agents/skills/spec/SKILL.md";
+    const custom = ".agents/skills/legacy-custom/SKILL.md";
+    for (const [relative, content] of [[managed, "original"], [customized, "edited"], [local, "local spec"], [custom, "legacy custom"]]) {
+      const absolute = path.join(legacySkillRoot, relative);
+      await mkdir(path.dirname(absolute), { recursive: true });
+      await writeFile(absolute, content);
+    }
+    for (const relative of [managed, customized]) manifest.files[relative] = { sha256: sha256Text("original") };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+
+    const noAgents = runInstall("update", "--no-agent-integration");
+    assert.equal(noAgents.status, 0, noAgents.stderr || noAgents.stdout);
+    assert.ok(existsSync(path.join(legacySkillRoot, managed)));
+    const dryRun = runInstall("update", "--agents", "codex,claude,cursor", "--dry-run");
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    assert.ok(existsSync(path.join(legacySkillRoot, managed)));
+    const update = runInstall("update", "--agents", "codex,claude,cursor");
+    assert.equal(update.status, 0, update.stderr || update.stdout);
+    assert.equal(existsSync(path.join(legacySkillRoot, managed)), false);
+    for (const [relative, content] of [[customized, "edited"], [local, "local spec"], [custom, "legacy custom"]]) {
+      assert.equal(await readFile(path.join(legacySkillRoot, relative), "utf8"), content);
+    }
+    assert.match(await readFile(path.join(legacySkillRoot, skillPaths.cursor), "utf8"), /\.agents\/skills\/pbq-spec\/SKILL\.md/);
+  } finally {
+    await rm(legacySkillRoot, { recursive: true, force: true });
   }
 
   // pbq update may adjust a -custom skill but never deletes it or drops it from a selected agent.
@@ -2305,54 +2343,54 @@ Nenhum.
     try {
       const init = spawnSync(process.execPath, [cli, "init", keepRoot, "--agents", "codex,claude"], { encoding: "utf8" });
       assert.equal(init.status, 0, init.stderr || init.stdout);
-      const created = spawnSync(process.execPath, [cli, "skill", "create", "sgn-custom", "--description", "SGN flow", "--path", keepRoot], { encoding: "utf8" });
+      const created = spawnSync(process.execPath, [cli, "skill", "create", "pbq-sgn-custom", "--description", "SGN flow", "--path", keepRoot], { encoding: "utf8" });
       assert.equal(created.status, 0, created.stderr || created.stdout);
-      const codexBody = path.join(keepRoot, ".agents/skills/sgn-custom/SKILL.md");
+      const codexBody = path.join(keepRoot, ".agents/skills/pbq-sgn-custom/SKILL.md");
       await writeFile(codexBody, (await readFile(codexBody, "utf8")).replace("1. TODO", "1. Meu fluxo SGN"));
-      await mkdir(path.join(keepRoot, ".agents/skills/sgn-custom/scripts"), { recursive: true });
-      await writeFile(path.join(keepRoot, ".agents/skills/sgn-custom/scripts/x.sh"), "echo sgn\n");
+      await mkdir(path.join(keepRoot, ".agents/skills/pbq-sgn-custom/scripts"), { recursive: true });
+      await writeFile(path.join(keepRoot, ".agents/skills/pbq-sgn-custom/scripts/x.sh"), "echo sgn\n");
       for (const selection of ["claude,codex", "claude", "cursor", "codex,claude,cursor", "codex,claude"]) {
         const before = await listCustom(keepRoot);
         const beforeAgents = selection === "cursor" ? {
           agents: await readFile(codexBody, "utf8"),
-          claude: await readFile(path.join(keepRoot, ".claude/skills/sgn-custom/SKILL.md"), "utf8")
+          claude: await readFile(path.join(keepRoot, ".claude/skills/pbq-sgn-custom/SKILL.md"), "utf8")
         } : null;
         const update = spawnSync(process.execPath, [cli, "update", keepRoot, "--agents", selection, "--force"], { encoding: "utf8" });
         assert.equal(update.status, 0, `${selection}: ${update.stderr || update.stdout}`);
         const after = await listCustom(keepRoot);
         for (const relative of before) assert.ok(after.includes(relative), `${selection}: ${relative} must not be deleted`);
         const agents = selection.split(",");
-        const primaryPath = agentSkillPath(agents[0], "sgn-custom");
+        const primaryPath = agentSkillPath(agents[0], "pbq-sgn-custom");
         assert.match(await readFile(path.join(keepRoot, primaryPath), "utf8"), /1\. Meu fluxo SGN/, `${selection}: primary keeps the body`);
         for (const agent of agents.slice(1)) {
-          const reference = await readFile(path.join(keepRoot, agentSkillPath(agent, "sgn-custom")), "utf8");
-          assert.ok(reference.includes(wrapperFor("sgn-custom", primaryPath)), `${selection}: ${agent} references the primary`);
+          const reference = await readFile(path.join(keepRoot, agentSkillPath(agent, "pbq-sgn-custom")), "utf8");
+          assert.ok(reference.includes(wrapperFor("pbq-sgn-custom", primaryPath)), `${selection}: ${agent} references the primary`);
         }
         if (beforeAgents) {
-          assert.equal(await readFile(path.join(keepRoot, ".cursor/commands/sgn-custom/scripts/x.sh"), "utf8"), "echo sgn\n", "resource follows the Cursor primary");
+          assert.equal(await readFile(path.join(keepRoot, ".cursor/commands/pbq-sgn-custom/scripts/x.sh"), "utf8"), "echo sgn\n", "resource follows the Cursor primary");
           assert.equal(await readFile(codexBody, "utf8"), beforeAgents.agents, "unselected codex copy untouched");
-          assert.equal(await readFile(path.join(keepRoot, ".claude/skills/sgn-custom/SKILL.md"), "utf8"), beforeAgents.claude, "unselected claude copy untouched");
+          assert.equal(await readFile(path.join(keepRoot, ".claude/skills/pbq-sgn-custom/SKILL.md"), "utf8"), beforeAgents.claude, "unselected claude copy untouched");
         }
       }
     } finally {
       await rm(keepRoot, { recursive: true, force: true });
     }
-    // Reverse layout: a Cursor-only custom skill seeds a codex primary, keeping the cur-custom/ resource path.
+    // Reverse layout: a Cursor-only custom skill seeds a codex primary, keeping the pbq-cur-custom/ resource path.
     const reverseRoot = await mkdtemp(path.join(tmpdir(), "pbq-custom-reverse-"));
     try {
       const init = spawnSync(process.execPath, [cli, "init", reverseRoot, "--agents", "cursor"], { encoding: "utf8" });
       assert.equal(init.status, 0, init.stderr || init.stdout);
-      const created = spawnSync(process.execPath, [cli, "skill", "create", "cur-custom", "--description", "Cursor flow", "--path", reverseRoot], { encoding: "utf8" });
+      const created = spawnSync(process.execPath, [cli, "skill", "create", "pbq-cur-custom", "--description", "Cursor flow", "--path", reverseRoot], { encoding: "utf8" });
       assert.equal(created.status, 0, created.stderr || created.stdout);
-      await mkdir(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts"), { recursive: true });
-      await writeFile(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts/y.sh"), "echo cur\n");
-      const cursorBody = await readFile(path.join(reverseRoot, ".cursor/commands/cur-custom.md"), "utf8");
+      await mkdir(path.join(reverseRoot, ".cursor/commands/pbq-cur-custom/scripts"), { recursive: true });
+      await writeFile(path.join(reverseRoot, ".cursor/commands/pbq-cur-custom/scripts/y.sh"), "echo cur\n");
+      const cursorBody = await readFile(path.join(reverseRoot, ".cursor/commands/pbq-cur-custom.md"), "utf8");
       const update = spawnSync(process.execPath, [cli, "update", reverseRoot, "--agents", "codex", "--force"], { encoding: "utf8" });
       assert.equal(update.status, 0, update.stderr || update.stdout);
-      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/cur-custom/SKILL.md"), "utf8"), cursorBody, "codex primary receives the Cursor body");
-      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/cur-custom/cur-custom/scripts/y.sh"), "utf8"), "echo cur\n", "resource keeps its cur-custom/ relative path");
-      assert.equal(await readFile(path.join(reverseRoot, ".cursor/commands/cur-custom.md"), "utf8"), cursorBody, "Cursor files remain");
-      assert.ok(existsSync(path.join(reverseRoot, ".cursor/commands/cur-custom/scripts/y.sh")));
+      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/pbq-cur-custom/SKILL.md"), "utf8"), cursorBody, "codex primary receives the Cursor body");
+      assert.equal(await readFile(path.join(reverseRoot, ".agents/skills/pbq-cur-custom/pbq-cur-custom/scripts/y.sh"), "utf8"), "echo cur\n", "resource keeps its pbq-cur-custom/ relative path");
+      assert.equal(await readFile(path.join(reverseRoot, ".cursor/commands/pbq-cur-custom.md"), "utf8"), cursorBody, "Cursor files remain");
+      assert.ok(existsSync(path.join(reverseRoot, ".cursor/commands/pbq-cur-custom/scripts/y.sh")));
     } finally {
       await rm(reverseRoot, { recursive: true, force: true });
     }
@@ -2377,7 +2415,7 @@ Nenhum.
   try {
     const initCursor = spawnSync(process.execPath, [cli, "init", directUpdateRoot, "--agents", "cursor"], { encoding: "utf8" });
     assert.equal(initCursor.status, 0, initCursor.stderr || initCursor.stdout);
-    const cursorPath = path.join(directUpdateRoot, ".cursor/commands/spec.md");
+    const cursorPath = path.join(directUpdateRoot, ".cursor/commands/pbq-spec.md");
     const manifestPath = path.join(directUpdateRoot, ".plan-build-qa/manifest.json");
     const roadmapPath = path.join(directUpdateRoot, ".plan-build-qa/roadmap.md");
     const sensorsPath = path.join(directUpdateRoot, ".plan-build-qa/sensors.json");
@@ -2396,7 +2434,7 @@ Nenhum.
 
     const directUpdate = spawnSync(process.execPath, [cli, "update", directUpdateRoot, "--agents", "claude,codex,cursor"], { encoding: "utf8" });
     assert.equal(directUpdate.status, 0, directUpdate.stderr || directUpdate.stdout);
-    assert.match(await readFile(cursorPath, "utf8"), /\.claude\/skills\/spec\/SKILL\.md/, "update sobrescreve comando customizado com referencia prioritaria");
+    assert.match(await readFile(cursorPath, "utf8"), /\.claude\/skills\/pbq-spec\/SKILL\.md/, "update sobrescreve comando customizado com referencia prioritaria");
     assert.equal(existsSync(`${cursorPath}.pbq-new`), false, "update nao cria candidato");
     const updatedManifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.deepEqual(updatedManifest.agents, ["claude", "codex", "cursor"], "manifest original atualiza a selecao");
@@ -2481,14 +2519,14 @@ Nenhum.
       process.execPath, [cli, "init", cursorPreserveRoot, "--agents", "claude,cursor"], { encoding: "utf8" }
     );
     assert.equal(initPreserve.status, 0, initPreserve.stderr || initPreserve.stdout);
-    const cursorCommandPath = path.join(cursorPreserveRoot, ".cursor/commands/spec.md");
+    const cursorCommandPath = path.join(cursorPreserveRoot, ".cursor/commands/pbq-spec.md");
     await writeFile(cursorCommandPath, `${await readFile(cursorCommandPath, "utf8")}\nCUSTOM\n`, "utf8");
 
     const updateDropCustomized = spawnSync(
       process.execPath, [cli, "update", cursorPreserveRoot, "--agents", "claude"], { encoding: "utf8" }
     );
     assert.equal(updateDropCustomized.status, 0, updateDropCustomized.stderr || updateDropCustomized.stdout);
-    assert.match(updateDropCustomized.stdout, /preservado.*\.cursor\/commands\/spec\.md/, "update nao deve apagar arquivo cursor customizado");
+    assert.match(updateDropCustomized.stdout, /preservado.*\.cursor\/commands\/pbq-spec\.md/, "update nao deve apagar arquivo cursor customizado");
     assert.match(await readFile(cursorCommandPath, "utf8"), /CUSTOM/, "conteudo customizado deve ser preservado");
   } finally {
     await rm(cursorPreserveRoot, { recursive: true, force: true });

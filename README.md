@@ -55,7 +55,7 @@ pbq help run
 
 Por padrao, o init cria `AGENTS.md` e `CLAUDE.md` quando eles nao existem, com uma ponte curta para `.plan-build-qa/`. Se esses arquivos ja existirem, ele apenas anexa uma secao marcada e preserva o restante.
 
-Para Claude Code, o init tambem cria adaptadores em `.claude/skills/spec/SKILL.md` e `.claude/skills/sensor/SKILL.md`, porque o Claude so descobre slash commands de projeto dentro de `.claude/commands/` ou `.claude/skills/`. O conteudo canonico continua em `.plan-build-qa/`.
+Para Claude Code, o init tambem cria adaptadores em `.claude/skills/pbq-spec/SKILL.md` e `.claude/skills/pbq-sensor/SKILL.md`, porque o Claude so descobre slash commands de projeto dentro de `.claude/commands/` ou `.claude/skills/`. O conteudo canonico continua em `.plan-build-qa/`.
 
 Para Codex, o init cria as mesmas skills repo-scoped em `.agents/skills/`. A documentacao atual do Codex indica que `AGENTS.md` e o arquivo de regras do repo, enquanto `.agents/skills` e o local de discovery das skills do Codex.
 
@@ -91,16 +91,16 @@ $env:ADO_MCP_AUTH_TOKEN = $credencial.GetNetworkCredential().Password
 
 Para entrar pelo navegador, acrescente `--ado-auth interactive` ao init ou update. Reabra o agente no projeto, confie no repositorio e habilite o servidor `pbq-azure-devops` se o cliente solicitar. O servidor oficial e obtido via npx na primeira inicializacao. [Autenticacao do servidor Azure DevOps](https://github.com/microsoft/azure-devops-mcp/blob/main/docs/GETTINGSTARTED.md#authentication)
 
-Use `/intent <work-item-id>` (no Codex, `$intent <work-item-id>`) para importar uma Feature ou um Bug do projeto Azure Boards configurado. A skill cria uma spec local com contratos de package e executa `/backlog-sync --apply --id <spec-id>` para atualizar o item original. Filhos diretos do tipo de package configurado podem virar packages vinculados. Repita o mesmo comando para retomar uma sincronizacao pendente. Instale a skill com `pbq update . --agents <agentes>`.
+Use `/pbq-intent <work-item-id>` (no Codex, `$pbq-intent <work-item-id>`) para importar uma Feature ou um Bug do projeto Azure Boards configurado. A skill cria uma spec local com contratos de package e executa `/pbq-backlog-sync --apply --id <spec-id>` para atualizar o item original. Filhos diretos do tipo de package configurado podem virar packages vinculados. Repita o mesmo comando para retomar uma sincronizacao pendente. Instale a skill com `pbq update . --agents <agentes>`.
 
-Use `/backlog-sync` (no Codex, `$backlog-sync`) com exatamente um escopo. `--date YYMMDD` inclui IDs a partir do dia informado e `--all` inclui todo o backlog elegivel, inclusive IDs legados. Packages seguem a data da spec. Para selecionar itens exatos, use `/backlog-sync --apply --id <id1> <id2>`.
+Use `/pbq-backlog-sync` (no Codex, `$pbq-backlog-sync`) com exatamente um escopo. `--date YYMMDD` inclui IDs a partir do dia informado e `--all` inclui todo o backlog elegivel, inclusive IDs legados. Packages seguem a data da spec. Para selecionar itens exatos, use `/pbq-backlog-sync --apply --id <id1> <id2>`.
 
 | Acao | Invocacao |
 | --- | --- |
-| Prever publicacao de specs, packages e bugs | `/backlog-sync --date 261118` |
-| Publicar | `/backlog-sync --apply --date 261118` |
-| Prever arquivamento de itens obsoletos | `/backlog-sync --all --archive` |
-| Arquivar itens confirmados individualmente | `/backlog-sync --apply --all --archive` |
+| Prever publicacao de specs, packages e bugs | `/pbq-backlog-sync --date 261118` |
+| Publicar | `/pbq-backlog-sync --apply --date 261118` |
+| Prever arquivamento de itens obsoletos | `/pbq-backlog-sync --all --archive` |
+| Arquivar itens confirmados individualmente | `/pbq-backlog-sync --apply --all --archive` |
 
 Para limitar a operacao, informe o ID da spec, do bug ou `<spec-id>/package-N`. Para sincronizar estados do Azure, revise os mapas gerados, como `"packageStates": {"concluido": "Done"}`, `specStates` e `bugStates`. Use estados existentes no processo.
 
@@ -112,7 +112,7 @@ Para enviar consumo dos packages ao Azure Boards, configure `packageHoursField` 
 
 ## Pull request no Azure Repos
 
-Use `/pull-request <branch-destino>` no agente ou `$pull-request <branch-destino>` no Codex. O comando usa o branch atual e vincula as specs e os bugs relacionados pelos IDs do de-para. O branch de origem precisa estar publicado. Se faltar um vinculo sincronizado, o comando informa a pendencia antes de abrir o PR. Uma nova execucao reaproveita o PR ativo para o mesmo par de branches e completa os vinculos ausentes.
+Use `/pbq-pull-request <branch-destino>` no agente ou `$pbq-pull-request <branch-destino>` no Codex. O comando usa o branch atual e vincula as specs e os bugs relacionados pelos IDs do de-para. O branch de origem precisa estar publicado. Se faltar um vinculo sincronizado, o comando informa a pendencia antes de abrir o PR. Uma nova execucao reaproveita o PR ativo para o mesmo par de branches e completa os vinculos ausentes.
 
 ## O Que O Init Cria
 
@@ -130,20 +130,20 @@ Use `/pull-request <branch-destino>` no agente ou `$pull-request <branch-destino
   sensors.json
 .claude/
   skills/
-    constitution/
-    implement/
-    roadmap/
-    sensor/
-    spec/
-    test/
+    pbq-constitution/
+    pbq-implement/
+    pbq-roadmap/
+    pbq-sensor/
+    pbq-spec/
+    pbq-test/
 .agents/
   skills/
-    constitution/
-    implement/
-    roadmap/
-    sensor/
-    spec/
-    test/
+    pbq-constitution/
+    pbq-implement/
+    pbq-roadmap/
+    pbq-sensor/
+    pbq-spec/
+    pbq-test/
 ```
 
 Os templates fonte ficam versionados em `templates/`:
@@ -253,29 +253,34 @@ pbq sensor add C:\caminho\do\repo --name e2e --on close --command ".\scripts\run
 
 O comando atualiza `sensors.json` e regenera os runners por evento (`run-commit`, `run-close`).
 
-No Claude Code, use `/sensor` para orientar o agente a cadastrar ou revisar sensores.
+No Claude Code, use `/pbq-sensor` para orientar o agente a cadastrar ou revisar sensores.
+
+Para migrar os comandos de uma instalacao existente, rode `pbq update . --agents <agentes>`. O update substitui adaptadores legados intactos que estao no manifest pelos nomes com prefixo `pbq-`. Arquivos legados editados sao preservados e reportados.
 
 Skills instaladas conforme os agentes escolhidos em `--agents` (ver `Uso Local`):
 
-- `constitution`: ler ou atualizar regras permanentes do projeto
-- `roadmap`: manter status consolidado das specs
-- `spec`: criar ou revisar specs e contratos
-- `implement`: implementar package contra contrato
-- `test`: rodar sensores, fechar package e preencher evaluation
-- `sensor`: cadastrar ou revisar sensores
-- `analyze`: validar coerencia minima entre artefatos do harness
-- `bug`: registrar e investigar bugs (sem corrigir)
-- `retro`: 4o estagio do fluxo de desenvolvimento (`spec` -> `implement` -> `test` -> `retro`) — revisa o historico do harness e recomenda revisar/incrementar/excluir regras, sensores ou templates, sem aplicar a mudanca sozinha
-- `backlog-sync`: previa, publicacao e arquivamento de backlog via MCP, com de-para local.
-- `create-skill-pbq`: cria uma skill do projeto com sufixo `-custom` (ver `Skills Custom`).
+- `pbq-constitution`: ler ou atualizar regras permanentes do projeto
+- `pbq-roadmap`: manter status consolidado das specs
+- `pbq-spec`: criar ou revisar specs e contratos
+- `pbq-implement`: implementar package contra contrato
+- `pbq-test`: rodar sensores, fechar package e preencher evaluation
+- `pbq-sensor`: cadastrar ou revisar sensores
+- `pbq-analyze`: validar coerencia minima entre artefatos do harness
+- `pbq-bug`: registrar e investigar bugs (sem corrigir)
+- `pbq-retro`: 4o estagio do fluxo de desenvolvimento (`pbq-spec` -> `pbq-implement` -> `pbq-test` -> `pbq-retro`) — revisa o historico do harness e recomenda revisar/incrementar/excluir regras, sensores ou templates, sem aplicar a mudanca sozinha
+- `pbq-backlog-sync`: previa, publicacao e arquivamento de backlog via MCP, com de-para local.
+- `pbq-intent`: importar uma Feature ou um Bug do Azure Boards
+- `pbq-pull-request`: abrir um pull request e vincular os itens no Azure Repos
+- `pbq-estimate`: estimar tempo ativo e tokens com base nas evidencias
+- `pbq-create-skill`: cria uma skill do projeto com sufixo `-custom` (ver `Skills Custom`).
 
 ### Skills Custom
 
-Skills proprias do projeto usam o sufixo `-custom` (ex.: `intent-sgn-custom`). O PBQ nunca distribui skill com esse sufixo, entao `pbq update` nao sobrescreve nem colide com elas. No agente, use `/create-skill-pbq <objetivo>` (no Codex, `$create-skill-pbq`). A skill define nome, descricao e fluxo e grava os arquivos pelo CLI:
+Novas skills do projeto criadas pelo PBQ usam `pbq-<nome>-custom` (ex.: `pbq-intent-sgn-custom`). Skills customizadas ja existentes mantem seus nomes. O sufixo `-custom` e reservado ao projeto. No agente, use `/pbq-create-skill <objetivo>` (no Codex, `$pbq-create-skill`). A skill define nome, descricao e fluxo e grava os arquivos pelo CLI. Se o nome informado ao CLI ja terminar em `-custom`, o prefixo `pbq-` e acrescentado quando necessario.
 
 ```powershell
-pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs." --dry-run
-pbq skill create intent-sgn-custom --description "Import SGN requests into PBQ specs."
+pbq skill create pbq-intent-sgn-custom --description "Import SGN requests into PBQ specs." --dry-run
+pbq skill create pbq-intent-sgn-custom --description "Import SGN requests into PBQ specs."
 pbq skill sync
 ```
 

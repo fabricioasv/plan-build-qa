@@ -37,7 +37,7 @@ const dashboard = (overrides) => JSON.parse(ok(["dashboard", root, "--json"], ov
 
 try {
   ok(["init", root, "--agents", "cursor"]);
-  const cursorSkill = await readFile(path.join(root, ".cursor", "commands", "bug.md"), "utf8");
+  const cursorSkill = await readFile(path.join(root, ".cursor", "commands", "pbq-bug.md"), "utf8");
   assert.match(cursorSkill, /Claude Code, Codex and Cursor/);
   assert.match(cursorSkill, /Cursor supports measured manual usage/);
   assert.match(cursorSkill, /--agent cursor --tokens/);

@@ -1,7 +1,7 @@
 # Bug Progress
 
 > **Regra de retomada**
-> Mantenha este arquivo suficiente para outro agente continuar a investigacao ou retomar o encaminhamento para `/implement`/`/test` sem memoria da sessao anterior.
+> Mantenha este arquivo suficiente para outro agente continuar a investigacao ou retomar o encaminhamento para `/pbq-implement`/`/pbq-test` sem memoria da sessao anterior.
 
 ## Estado Atual
 
